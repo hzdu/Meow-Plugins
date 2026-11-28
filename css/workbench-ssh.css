@@ -1452,3 +1452,781 @@
         animation: none;
     }
 }
+
+/* ==========================================================================
+   远程文件面板（上传 / 下载 / 在线编辑）
+   ========================================================================== */
+
+.files-toggle.active {
+    color: var(--ink);
+    background: var(--surface-3);
+    border-color: var(--border-strong);
+}
+
+.ssh-files {
+    display: none;
+    flex-direction: column;
+    min-height: 0;
+    padding: 14px 12px 0;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+}
+
+.ssh-layout.files-open .ssh-files {
+    display: flex;
+}
+
+/* 文件面板与常用命令共用右列：打开文件时让位给文件列表 */
+.ssh-layout.files-open .ssh-commands {
+    display: none;
+}
+
+.files-pathbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 6px;
+}
+
+.files-nav-btn {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.files-nav-btn:hover {
+    color: var(--ink);
+    background: var(--surface-3);
+    border-color: var(--border-strong);
+}
+
+.files-path-input {
+    flex: 1;
+    min-width: 0;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--ink-soft);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    outline: none;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.files-path-input:focus {
+    border-color: var(--accent);
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.files-breadcrumb {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    margin-bottom: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    font-size: 10px;
+    color: var(--muted-dim);
+}
+
+.files-breadcrumb::-webkit-scrollbar {
+    display: none;
+}
+
+.files-crumb {
+    flex: 0 0 auto;
+    max-width: 130px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.files-crumb:hover {
+    color: var(--ink);
+    background: var(--surface-2);
+}
+
+.files-crumb.current {
+    color: var(--ink);
+    background: var(--surface-3);
+}
+
+.files-crumb-sep {
+    flex: 0 0 auto;
+    color: var(--muted-dim);
+    opacity: 0.65;
+}
+
+.files-list {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin: 0 -4px;
+    padding: 2px 4px 6px;
+    overflow-y: auto;
+    border-top: 1px solid var(--border);
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-hover) transparent;
+}
+
+.files-list::-webkit-scrollbar {
+    width: 7px;
+}
+
+.files-list::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: var(--surface-hover);
+}
+
+.files-list:empty {
+    display: none;
+}
+
+.files-list.drop-target {
+    outline: 1px dashed var(--accent-line);
+    outline-offset: -3px;
+    background: var(--accent-soft);
+    border-radius: var(--radius-md);
+}
+
+.file-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    cursor: pointer;
+    outline: none;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.file-row:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+}
+
+.file-row.selected {
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.file-row:focus-visible {
+    outline: 1px solid var(--accent-line);
+}
+
+.file-row .file-icon {
+    flex: 0 0 auto;
+    width: 13px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.file-row .file-icon.dir {
+    color: #e0b45a;
+}
+
+.file-row .file-icon.link {
+    color: #7fd2f0;
+}
+
+.file-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.file-size {
+    flex: 0 0 auto;
+    color: var(--muted-dim);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+}
+
+.file-actions {
+    flex: 0 0 auto;
+    display: none;
+    align-items: center;
+    gap: 1px;
+}
+
+.file-row:hover .file-actions,
+.file-row.selected .file-actions {
+    display: flex;
+}
+
+.file-row:hover .file-size,
+.file-row.selected .file-size {
+    display: none;
+}
+
+.file-act {
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 9.5px;
+    cursor: pointer;
+    transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.file-act:hover {
+    color: var(--ink);
+    background: var(--surface-hover);
+}
+
+.file-act.danger:hover {
+    color: #ffb3b1;
+    background: var(--danger-soft);
+}
+
+.files-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 20px 12px;
+    color: var(--muted-dim);
+    font-size: 11px;
+    text-align: center;
+    line-height: 1.6;
+}
+
+.files-empty i {
+    font-size: 20px;
+    color: var(--muted);
+    opacity: 0.7;
+}
+
+.files-progress {
+    flex: 0 0 auto;
+    height: 3px;
+    margin: 2px 2px 6px;
+    border-radius: 2px;
+    background: var(--surface-3);
+    overflow: hidden;
+}
+
+.files-progress-bar {
+    width: 0%;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.16s linear;
+}
+
+.files-foot {
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.files-status {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.files-status.error {
+    color: #ffb3b1;
+}
+
+.files-drop-hint {
+    flex: 0 0 auto;
+    opacity: 0.7;
+}
+
+/* 文件浏览器通用容器（停靠面板 / 浮动窗口共用） */
+
+.files-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.files-head .pane-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.files-head .pane-actions {
+    gap: 0;
+}
+
+.files-head .icon-ghost {
+    width: 24px;
+    height: 24px;
+    font-size: 11.5px;
+}
+
+.files-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* 浮动文件窗口 */
+
+.files-window {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    min-width: 320px;
+    min-height: 300px;
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    resize: both;
+    z-index: 60;
+}
+
+.files-window .files-body {
+    padding: 12px 12px 0;
+}
+
+.files-window .files-head {
+    cursor: move;
+    user-select: none;
+    touch-action: none;
+}
+
+.files-window .files-head.dragging {
+    cursor: grabbing;
+}
+
+.files-window .files-foot {
+    margin: 0 -12px;
+}
+
+/* 传输队列（上传 / 下载） */
+
+.files-transfers {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 46%;
+    margin: 4px -4px 0;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.files-transfers-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px 2px;
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.files-transfers-title b {
+    margin-left: 2px;
+    color: var(--ink-soft);
+    font-weight: 600;
+}
+
+.files-transfer-tools {
+    display: flex;
+    align-items: center;
+    gap: 0;
+}
+
+.files-transfer-tools .icon-ghost {
+    width: 20px;
+    height: 20px;
+    font-size: 9.5px;
+}
+
+.files-transfer-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 6px 6px;
+}
+
+.files-transfer-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.files-transfer-list::-webkit-scrollbar-thumb {
+    border-radius: 6px;
+    background: var(--surface-hover);
+}
+
+.files-transfer {
+    padding: 5px 6px 6px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.files-transfer + .files-transfer {
+    margin-top: 2px;
+}
+
+.files-transfer:hover {
+    background: var(--surface-3);
+}
+
+.files-transfer.selected {
+    background: var(--surface-3);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.files-transfer-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    line-height: 1.4;
+}
+
+.files-transfer-icon {
+    flex: 0 0 auto;
+    width: 12px;
+    text-align: center;
+    color: var(--accent);
+    font-size: 9.5px;
+}
+
+.files-transfer.paused .files-transfer-icon {
+    color: var(--warning);
+}
+
+.files-transfer.done .files-transfer-icon {
+    color: var(--success);
+}
+
+.files-transfer.error .files-transfer-icon {
+    color: var(--danger);
+}
+
+.files-transfer.cancelled .files-transfer-icon {
+    color: var(--muted-dim);
+}
+
+.files-transfer-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink-soft);
+}
+
+.files-transfer-meta {
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+}
+
+.files-transfer-bar {
+    height: 3px;
+    margin-top: 4px;
+    border-radius: 2px;
+    background: var(--surface-1);
+    overflow: hidden;
+}
+
+.files-transfer-bar > i {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.12s linear;
+}
+
+.files-transfer.paused .files-transfer-bar > i {
+    background: var(--warning);
+}
+
+.files-transfer.done .files-transfer-bar > i {
+    background: var(--success);
+}
+
+.files-transfer.error .files-transfer-bar > i {
+    background: var(--danger);
+}
+
+.files-transfer.cancelled .files-transfer-bar > i {
+    background: var(--muted-dim);
+}
+
+.files-transfer-sub {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 14px;
+    margin-top: 3px;
+}
+
+.files-transfer-detail {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--muted-dim);
+    font-family: var(--font-mono);
+    font-size: 9px;
+}
+
+.files-transfer.error .files-transfer-detail {
+    color: #ffb3b1;
+}
+
+.files-transfer-acts {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.files-transfer:hover .files-transfer-acts,
+.files-transfer.selected .files-transfer-acts,
+.files-transfer:focus-within .files-transfer-acts {
+    opacity: 1;
+}
+
+.files-transfer:focus-visible {
+    outline: 1px solid var(--accent-line);
+    outline-offset: -1px;
+}
+
+.files-transfer-act {
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 9px;
+    cursor: pointer;
+    transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.files-transfer-act:hover {
+    color: var(--ink);
+    background: var(--surface-hover);
+}
+
+.files-transfer-act.danger:hover {
+    color: #ffb3b1;
+    background: var(--danger-soft);
+}
+
+.icon-ghost:disabled,
+.icon-ghost:disabled:hover {
+    color: var(--muted-dim);
+    background: transparent;
+    border-color: transparent;
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* 远程文件编辑弹窗 */
+
+.modal-content.file-editor {
+    width: min(940px, 100%);
+    height: min(82vh, 760px);
+}
+
+.file-editor .modal-body {
+    gap: 8px;
+    padding: 12px 16px;
+    overflow: hidden;
+}
+
+.file-editor .modal-header {
+    cursor: default;
+}
+
+.file-editor .modal-header h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.file-editor .modal-header h3 > i {
+    color: var(--accent);
+    font-size: 13px;
+}
+
+#file-editor-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.file-editor-meta {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--muted-dim);
+}
+
+.file-editor-path {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.file-editor-state {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+}
+
+.file-editor-state.dirty {
+    color: #f0c072;
+    border-color: rgba(240, 180, 41, 0.35);
+}
+
+.file-editor-state.error {
+    color: #ffb3b1;
+    border-color: rgba(239, 83, 80, 0.35);
+}
+
+.file-editor-text {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: #0a0e16;
+    color: #dbe4ff;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.62;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+    resize: none;
+    outline: none;
+    transition: border-color 0.14s ease;
+}
+
+.file-editor-text:focus {
+    border-color: var(--accent);
+}
+
+.file-editor-hint {
+    margin-right: auto;
+    display: flex;
+    align-items: center;
+    color: var(--muted-dim);
+    font-size: 10.5px;
+}
+
+.btn-save:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* 窄屏：文件面板改为右侧浮层，和常用命令一致 */
+
+@media (max-width: 1150px) {
+    .ssh-files {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        width: 308px;
+        z-index: 26;
+        background: var(--surface-1);
+        border: 1px solid var(--border-strong);
+        transform: translateX(calc(100% + 12px));
+        transition: transform 0.22s var(--ease-out), visibility 0.22s;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .ssh-layout.files-open .ssh-files {
+        transform: none;
+        visibility: visible;
+        pointer-events: auto;
+    }
+}
+
+@media (max-width: 720px) {
+    .ssh-files {
+        width: 280px;
+        padding: 10px 8px 0;
+    }
+
+    .file-size {
+        display: none;
+    }
+
+    .files-drop-hint {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ssh-files {
+        transition: none;
+    }
+}

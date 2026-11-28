@@ -107,6 +107,10 @@
                                     <i class="fa-regular fa-plug"></i>
                                     <span class="bridge-dot" id="ssh-bridge-dot"></span>
                                 </button>
+                                <button type="button" id="btn-terminal-files" class="icon-ghost files-toggle"
+                                    title="远程文件（上传 / 下载 / 编辑）">
+                                    <i class="fa-solid fa-folder-open"></i>
+                                </button>
                                 <button type="button" id="btn-toggle-commands" class="icon-ghost commands-toggle"
                                     title="常用命令">
                                     <i class="fa-regular fa-bolt"></i>
@@ -165,6 +169,9 @@
                             </div>
                         </footer>
                     </section>
+
+                    <!-- 远程文件：内容由 js/workbench-ssh.js 动态生成，支持多窗口 -->
+                    <aside class="glass-card ssh-files" id="ssh-files-panel" aria-label="远程文件"></aside>
 
                     <!-- 常用命令 -->
                     <aside class="glass-card ssh-commands" id="ssh-commands">
@@ -523,6 +530,30 @@
             </div>
             <div class="modal-footer">
                 <button class="btn-cancel" id="btn-xshell-cancel">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= SSH：远程文件编辑 ================= -->
+    <div id="ssh-file-editor-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content file-editor">
+            <div class="modal-header">
+                <h3><i class="fa-regular fa-file-code"></i> <span id="file-editor-name">—</span></h3>
+                <span class="close-modal" data-close="ssh-file-editor-modal"><i class="fa-regular fa-xmark"></i></span>
+            </div>
+            <div class="modal-body">
+                <div class="file-editor-meta">
+                    <span class="file-editor-path" id="file-editor-path">—</span>
+                    <span class="file-editor-state" id="file-editor-state">已保存</span>
+                </div>
+                <textarea id="file-editor-text" class="file-editor-text" spellcheck="false" wrap="off"
+                    aria-label="远程文件内容"></textarea>
+            </div>
+            <div class="modal-footer">
+                <span class="file-editor-hint">Ctrl+S 保存 · Tab 缩进 · 仅支持 UTF-8 文本</span>
+                <button class="btn-cancel" id="btn-file-editor-cancel">关闭</button>
+                <button class="btn-save" id="btn-file-editor-save">保存到服务器</button>
             </div>
         </div>
     </div>

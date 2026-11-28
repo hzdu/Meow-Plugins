@@ -1617,7 +1617,15 @@
     // 连接
     // ======================================================================
 
+    var connectClickGuard = {};
+
     function requestConnect(server) {
+        // 双击服务器卡片只新建一个会话；稍后再点即可继续开新会话。
+        var guardKey = String(server.id || server.host || '');
+        var now = Date.now();
+        if (connectClickGuard[guardKey] && now - connectClickGuard[guardKey] < 450) return;
+        connectClickGuard[guardKey] = now;
+
         if (!server.username || !server.password) {
             openConnectModal(server);
             return;
@@ -1689,10 +1697,19 @@
     // ======================================================================
 
     function createSession(server, creds) {
+        var ordinal = server.ordinal || 0;
+        if (!ordinal) {
+            var maxOrdinal = 0;
+            sessions.forEach(function (item) {
+                if (item.serverId === server.id && item.ordinal > maxOrdinal) maxOrdinal = item.ordinal;
+            });
+            ordinal = maxOrdinal + 1;
+        }
         return {
             id: uid('sess'),
             serverId: server.id,
             title: server.name || server.host,
+            ordinal: ordinal,
             host: server.host,
             port: String(server.port || '22'),
             username: String(creds.username || 'root'),
@@ -1708,28 +1725,7 @@
     }
 
     function connectServer(server, creds) {
-        var existing = sessions.filter(function (s) {
-            return s.serverId === server.id && (s.status === 'connecting' || s.status === 'connected');
-        })[0];
-
-        if (existing) {
-            // 桥接重启后，旧 WebSocket 可能还没触发 close 事件，但底层连接已失效。
-            // 这种情况下不能复用旧会话，否则会一直停留在旧的失败状态。
-            var stale = existing.real && !existing.real.isConnected() &&
-                (existing.status === 'connected' ||
-                    (existing.status === 'connecting' && Date.now() - existing.connectStartedAt > 15000));
-            if (stale) {
-                closeSession(existing.id, true);
-                existing = null;
-            }
-        }
-
-        if (existing) {
-            activateSession(existing.id);
-            toast('已切换到现有会话', 'success');
-            return;
-        }
-
+        // 同一台服务器允许同时打开多个会话，每次连接都新建独立会话。
         if (!(window.MeowSshReal && window.MeowSshReal.isSupported())) {
             toast('真实终端组件未加载，请刷新页面后重试', 'error');
             return;
@@ -1787,6 +1783,7 @@
         } else if (status === 'error' || status === 'closed') {
             session.status = 'closed';
             session.cwd = '';
+            syncFileBrowsers();
         }
         renderSessionTabs();
         updateStatusBar();
@@ -1814,6 +1811,7 @@
         renderSessionTabs();
         renderTerminal(true);
         renderServers();
+        syncFileBrowsers();
         toast('已连接 ' + session.host, 'success');
     }
 
@@ -1829,6 +1827,7 @@
             var retryServer = {
                 id: session.serverId,
                 name: session.title,
+                ordinal: session.ordinal,
                 host: session.host,
                 port: session.port
             };
@@ -1855,6 +1854,7 @@
         renderSessionTabs();
         updateStatusBar();
         renderServers();
+        syncFileBrowsers();
     }
 
     function onRealHostKey(session, info) {
@@ -1874,6 +1874,7 @@
         renderSessionTabs();
         renderTerminal(true);
         renderServers();
+        syncFileBrowsers();
     }
 
     function closeSession(id, silent) {
@@ -1900,6 +1901,7 @@
         renderSessionTabs();
         renderTerminal(false);
         renderServers();
+        syncFileBrowsers();
         if (!silent) toast('会话已关闭');
     }
 
@@ -1909,17 +1911,18 @@
         tabs.innerHTML = '';
 
         sessions.forEach(function (session) {
+            var label = session.title + (session.ordinal > 1 ? ' (' + session.ordinal + ')' : '');
             var tab = document.createElement('div');
             tab.className = 'term-tab' + (session.id === activeSessionId ? ' active' : '');
             tab.dataset.sid = session.id;
             tab.setAttribute('role', 'tab');
             tab.setAttribute('aria-selected', session.id === activeSessionId ? 'true' : 'false');
             tab.tabIndex = session.id === activeSessionId ? 0 : -1;
-            tab.title = session.username + '@' + session.host + ':' + session.port;
+            tab.title = label + ' · ' + session.username + '@' + session.host + ':' + session.port;
 
             tab.innerHTML =
                 '<span class="tab-dot ' + session.status + '"></span>' +
-                '<span class="tab-title">' + esc(session.title) + '</span>' +
+                '<span class="tab-title">' + esc(label) + '</span>' +
                 '<span class="tab-close" role="button" title="关闭会话" aria-label="关闭会话">' +
                 '<i class="fa-regular fa-xmark"></i></span>';
 
@@ -2084,6 +2087,1686 @@
     }
 
     // ======================================================================
+    // 远程文件（上传 / 下载 / 在线编辑 / 多窗口 / 传输队列）
+    // ======================================================================
+
+    var FILE_EDIT_LIMIT = 4 * 1024 * 1024;      // 与桥接端 read 上限一致
+    var FILE_UPLOAD_LIMIT = 256 * 1024 * 1024;
+    var FILE_DOWNLOAD_LIMIT = 200 * 1024 * 1024;
+
+    var FILE_BROWSER_TEMPLATE = [
+        '<div class="pane-head files-head">',
+        '  <div class="pane-title">',
+        '    <i class="fa-solid fa-folder-open"></i>',
+        '    <span class="files-title">远程文件</span>',
+        '    <span class="count-badge files-count">0</span>',
+        '  </div>',
+        '  <div class="pane-actions">',
+        '    <button type="button" class="icon-ghost files-act-window" title="在新窗口打开远程文件">',
+        '      <i class="fa-regular fa-window-restore"></i>',
+        '    </button>',
+        '    <button type="button" class="icon-ghost files-act-upload" title="上传文件">',
+        '      <i class="fa-solid fa-arrow-up-from-bracket"></i>',
+        '    </button>',
+        '    <button type="button" class="icon-ghost files-act-newfile" title="新建文件">',
+        '      <i class="fa-solid fa-file-circle-plus"></i>',
+        '    </button>',
+        '    <button type="button" class="icon-ghost files-act-newdir" title="新建文件夹">',
+        '      <i class="fa-solid fa-folder-plus"></i>',
+        '    </button>',
+        '    <button type="button" class="icon-ghost files-act-refresh" title="刷新目录">',
+        '      <i class="fa-solid fa-rotate"></i>',
+        '    </button>',
+        '    <button type="button" class="icon-ghost files-act-close" title="关闭文件面板">',
+        '      <i class="fa-regular fa-xmark"></i>',
+        '    </button>',
+        '  </div>',
+        '</div>',
+        '<div class="files-pathbar">',
+        '  <button type="button" class="files-nav-btn files-act-up" title="上级目录">',
+        '    <i class="fa-solid fa-arrow-turn-up"></i>',
+        '  </button>',
+        '  <input type="text" class="files-path-input" placeholder="/path/to/dir" spellcheck="false"',
+        '    autocomplete="off" aria-label="远程目录路径">',
+        '</div>',
+        '<div class="files-breadcrumb"></div>',
+        '<div class="files-list" role="list"></div>',
+        '<div class="files-empty hidden">',
+        '  <i class="fa-solid fa-folder-open"></i>',
+        '  <span>连接服务器后可浏览远程文件</span>',
+        '</div>',
+        '<div class="files-transfers hidden">',
+        '  <div class="files-transfers-head">',
+        '    <span class="files-transfers-title">传输队列 <b class="files-transfer-count">0</b></span>',
+        '    <span class="files-transfer-tools">',
+        '      <button type="button" class="icon-ghost files-transfer-pause" title="暂停选中的上传">',
+        '        <i class="fa-regular fa-pause"></i>',
+        '      </button>',
+        '      <button type="button" class="icon-ghost files-transfer-cancel" title="取消选中的上传">',
+        '        <i class="fa-regular fa-circle-xmark"></i>',
+        '      </button>',
+        '      <button type="button" class="icon-ghost files-transfer-clear" title="清除已结束的任务">',
+        '        <i class="fa-regular fa-broom"></i>',
+        '      </button>',
+        '    </span>',
+        '  </div>',
+        '  <div class="files-transfer-list" role="list" aria-label="传输队列"></div>',
+        '</div>',
+        '<div class="pane-foot files-foot">',
+        '  <span class="files-status">—</span>',
+        '  <span class="files-drop-hint">拖拽文件到此处可上传</span>',
+        '</div>',
+        '<input type="file" class="files-upload-input" multiple hidden>'
+    ].join('');
+
+    var fileBrowsers = [];
+    var files = null;               // 停靠面板实例（沿用旧名字）
+    var fileWindowSeq = 0;
+    var fileWindowZ = 60;
+    var fileTransferSeq = 0;
+
+    var fileEditor = {
+        browserId: '',
+        sessionId: '',
+        dir: '',
+        path: '',
+        name: '',
+        original: '',
+        dirty: false,
+        saving: false
+    };
+
+    // ---------------------------------------------------------------- 工具函数
+
+    function findSession(id) {
+        for (var i = 0; i < sessions.length; i++) {
+            if (sessions[i].id === id) return sessions[i];
+        }
+        return null;
+    }
+
+    function filePathJoin(dir, name) {
+        var base = String(dir || '/');
+        var child = String(name == null ? '' : name);
+        if (child.charAt(0) === '/') return child;
+        if (base === '/') return '/' + child;
+        return base.replace(/\/+$/, '') + '/' + child;
+    }
+
+    function filePathParent(path) {
+        var value = String(path || '/').replace(/\/+$/, '');
+        if (!value || value === '/') return '/';
+        var index = value.lastIndexOf('/');
+        if (index <= 0) return '/';
+        return value.slice(0, index);
+    }
+
+    function formatBytes(bytes) {
+        var value = Number(bytes) || 0;
+        if (value < 1024) return value + ' B';
+        if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+        if (value < 1024 * 1024 * 1024) return (value / 1024 / 1024).toFixed(1) + ' MB';
+        return (value / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    }
+
+    function formatSpeed(bytesPerSec) {
+        var value = Number(bytesPerSec) || 0;
+        if (value <= 0) return '';
+        if (value < 1024) return Math.round(value) + ' B/s';
+        if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB/s';
+        return (value / 1024 / 1024).toFixed(1) + ' MB/s';
+    }
+
+    function formatEta(seconds) {
+        var value = Number(seconds);
+        if (!isFinite(value) || value <= 0) return '';
+        var total = Math.max(1, Math.round(value));
+        if (total < 60) return total + ' 秒';
+        var minutes = Math.floor(total / 60);
+        if (minutes < 60) return minutes + ' 分 ' + (total % 60) + ' 秒';
+        return Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分';
+    }
+
+    function fileIcon(entry) {
+        if (entry.type === 'dir') return 'fa-regular fa-folder';
+        if (entry.type === 'link') return 'fa-regular fa-link';
+        var name = String(entry.name || '').toLowerCase();
+        var dot = name.lastIndexOf('.');
+        var ext = dot >= 0 ? name.slice(dot + 1) : '';
+        if (/^(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/.test(ext)) return 'fa-regular fa-file-image';
+        if (/^(zip|gz|tgz|bz2|xz|7z|rar|tar)$/.test(ext)) return 'fa-solid fa-file-zipper';
+        if (/^(exe|dll|so|bin|deb|rpm|apk|jar|class|wasm)$/.test(ext)) return 'fa-solid fa-file-binary';
+        if (/^(js|mjs|cjs|ts|tsx|jsx|json|md|txt|log|conf|cfg|ini|yml|yaml|toml|xml|html?|css|scss|sh|bash|zsh|py|go|rs|java|c|h|cpp|hpp|cs|php|rb|sql|env|service|nginx)$/.test(ext)) return 'fa-regular fa-file-lines';
+        return 'fa-regular fa-file';
+    }
+
+    function fileBrowserById(id) {
+        for (var i = 0; i < fileBrowsers.length; i++) {
+            if (fileBrowsers[i].id === id) return fileBrowsers[i];
+        }
+        return null;
+    }
+
+    function browserSession(browser) {
+        if (!browser) return null;
+        var session = browser.docked ? getActiveSession() : findSession(browser.sessionId);
+        if (!session || session.status !== 'connected' || !session.real) return null;
+        return session;
+    }
+
+    function isPendingTransfer(transfer) {
+        if (!transfer) return false;
+        return transfer.status === 'queued' || transfer.status === 'checking' ||
+            transfer.status === 'reading' || transfer.status === 'confirm' ||
+            transfer.status === 'active' || transfer.status === 'paused' ||
+            transfer.status === 'cancelling';
+    }
+
+    // ------------------------------------------------------------ 浏览器实例
+
+    function createFileBrowser(options) {
+        options = options || {};
+        var browser = {
+            id: 'fb' + (++fileWindowSeq),
+            docked: !!options.docked,
+            sessionId: options.sessionId || '',
+            open: true,
+            path: '',
+            entries: [],
+            selected: '',
+            loading: false,
+            seq: 0,
+            transfers: [],
+            selectedTransfer: '',
+            uploadActive: false,
+            uploadStats: null,
+            renderTimer: null,
+            refreshTimer: null,
+            disposed: false,
+            root: null,
+            body: null,
+            els: {}
+        };
+        return browser;
+    }
+
+    function mountFileBrowser(browser, container) {
+        var body = document.createElement('div');
+        body.className = 'files-body';
+        body.innerHTML = FILE_BROWSER_TEMPLATE;
+        container.appendChild(body);
+
+        browser.body = body;
+        browser.els = {
+            head: body.querySelector('.files-head'),
+            title: body.querySelector('.files-title'),
+            count: body.querySelector('.files-count'),
+            list: body.querySelector('.files-list'),
+            path: body.querySelector('.files-path-input'),
+            breadcrumb: body.querySelector('.files-breadcrumb'),
+            empty: body.querySelector('.files-empty'),
+            status: body.querySelector('.files-status'),
+            transfers: body.querySelector('.files-transfers'),
+            transferList: body.querySelector('.files-transfer-list'),
+            transferCount: body.querySelector('.files-transfer-count'),
+            transferPause: body.querySelector('.files-transfer-pause'),
+            transferCancel: body.querySelector('.files-transfer-cancel'),
+            transferClear: body.querySelector('.files-transfer-clear'),
+            uploadInput: body.querySelector('.files-upload-input'),
+            upload: body.querySelector('.files-act-upload'),
+            newWindow: body.querySelector('.files-act-window'),
+            newFile: body.querySelector('.files-act-newfile'),
+            newDir: body.querySelector('.files-act-newdir'),
+            refresh: body.querySelector('.files-act-refresh'),
+            up: body.querySelector('.files-act-up'),
+            close: body.querySelector('.files-act-close')
+        };
+
+        bindFileBrowser(browser);
+        if (!browser.docked && browser.els.close) {
+            browser.els.close.title = '关闭窗口';
+            browser.els.close.setAttribute('aria-label', '关闭窗口');
+        }
+        renderBrowserTitle(browser);
+        renderFilesPlaceholder(browser, browser.docked
+            ? '连接服务器后可浏览远程文件'
+            : '会话已断开，请重新连接');
+    }
+
+    function renderBrowserTitle(browser) {
+        if (!browser.els.title) return;
+        var label = '远程文件';
+        if (!browser.docked) {
+            var session = findSession(browser.sessionId);
+            if (session) label = (session.title || session.host || '远程文件') + ' · 文件';
+        }
+        browser.els.title.textContent = label;
+        browser.els.title.title = label;
+    }
+
+    function bindFileBrowser(browser) {
+        var els = browser.els;
+
+        if (els.refresh) {
+            els.refresh.addEventListener('click', function () {
+                if (!browser.path) syncFileBrowser(browser, true);
+                else loadBrowserDir(browser, browser.path, { noFallback: true });
+            });
+        }
+
+        if (els.up) {
+            els.up.addEventListener('click', function () {
+                if (!browser.path) return;
+                loadBrowserDir(browser, filePathParent(browser.path), { noFallback: true });
+            });
+        }
+
+        if (els.path) {
+            els.path.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    var value = els.path.value.trim();
+                    if (value) loadBrowserDir(browser, value, { noFallback: true });
+                } else if (e.key === 'Escape') {
+                    els.path.value = browser.path || '';
+                    els.path.blur();
+                }
+            });
+            els.path.addEventListener('focus', function () { els.path.select(); });
+        }
+
+        if (els.upload) {
+            els.upload.addEventListener('click', function () { pickUpload(browser); });
+        }
+
+        if (els.uploadInput) {
+            els.uploadInput.addEventListener('change', function () {
+                var list = this.files;
+                uploadFiles(browser, list);
+                this.value = '';
+            });
+        }
+
+        if (els.newFile) els.newFile.addEventListener('click', function () { newRemoteFile(browser); });
+        if (els.newDir) els.newDir.addEventListener('click', function () { newRemoteDir(browser); });
+        if (els.newWindow) els.newWindow.addEventListener('click', function () { openFileWindow(browser); });
+
+        if (els.close) {
+            els.close.addEventListener('click', function () {
+                if (browser.docked) toggleFilesPanel(false);
+                else closeFileBrowser(browser);
+            });
+        }
+
+        if (els.transferPause) {
+            els.transferPause.addEventListener('click', function () { toggleSelectedTransfer(browser); });
+        }
+        if (els.transferCancel) {
+            els.transferCancel.addEventListener('click', function () {
+                var transfer = selectedTransfer(browser);
+                if (!transfer || !isPendingTransfer(transfer)) {
+                    toast('请先选择正在上传的文件', 'info');
+                    return;
+                }
+                cancelTransfer(browser, transfer);
+            });
+        }
+        if (els.transferClear) {
+            els.transferClear.addEventListener('click', function () {
+                browser.transfers = browser.transfers.filter(function (transfer) {
+                    return isPendingTransfer(transfer);
+                });
+                if (!browser.transfers.length) browser.selectedTransfer = '';
+                renderTransfers(browser);
+            });
+        }
+
+        if (els.list) {
+            els.list.addEventListener('dragover', function (e) {
+                if (!browserSession(browser)) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                els.list.classList.add('drop-target');
+            });
+            els.list.addEventListener('dragleave', function (e) {
+                if (!els.list.contains(e.relatedTarget)) els.list.classList.remove('drop-target');
+            });
+            els.list.addEventListener('drop', function (e) {
+                e.preventDefault();
+                els.list.classList.remove('drop-target');
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+                    uploadFiles(browser, e.dataTransfer.files);
+                }
+            });
+        }
+    }
+
+    function setBrowserStatus(browser, text, isError) {
+        var el = browser.els.status;
+        if (!el) return;
+        el.textContent = text || '—';
+        el.title = text || '';
+        el.classList.toggle('error', !!isError);
+    }
+
+    function renderFilesPlaceholder(browser, message) {
+        browser.entries = [];
+        browser.path = '';
+        browser.selected = '';
+        if (browser.els.list) browser.els.list.innerHTML = '';
+        if (browser.els.count) browser.els.count.textContent = '0';
+        if (browser.els.path) browser.els.path.value = '';
+        renderBreadcrumb(browser);
+        if (browser.els.empty) {
+            browser.els.empty.classList.remove('hidden');
+            var span = browser.els.empty.querySelector('span');
+            if (span) span.textContent = message || '连接服务器后可浏览远程文件';
+        }
+        setBrowserStatus(browser, '—', false);
+    }
+
+    function renderBreadcrumb(browser) {
+        var wrap = browser.els.breadcrumb;
+        if (!wrap) return;
+        wrap.innerHTML = '';
+        var path = browser.path || '';
+        if (!path) return;
+
+        var parts = path.split('/').filter(Boolean);
+        var root = document.createElement('button');
+        root.type = 'button';
+        root.className = 'files-crumb' + (parts.length ? '' : ' current');
+        root.textContent = '/';
+        root.addEventListener('click', function () { loadBrowserDir(browser, '/'); });
+        wrap.appendChild(root);
+
+        var built = '';
+        parts.forEach(function (part, index) {
+            var sep = document.createElement('span');
+            sep.className = 'files-crumb-sep';
+            sep.textContent = '›';
+            wrap.appendChild(sep);
+
+            built += '/' + part;
+            var target = built;
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'files-crumb' + (index === parts.length - 1 ? ' current' : '');
+            btn.textContent = part;
+            btn.title = target;
+            btn.addEventListener('click', function () { loadBrowserDir(browser, target); });
+            wrap.appendChild(btn);
+        });
+
+        wrap.scrollLeft = wrap.scrollWidth;
+    }
+
+    function buildFileRow(browser, entry) {
+        var row = document.createElement('div');
+        row.className = 'file-row' + (browser.selected === entry.name ? ' selected' : '');
+        row.dataset.name = entry.name;
+        row.setAttribute('role', 'listitem');
+        row.tabIndex = 0;
+        row.title = entry.type === 'dir' ? entry.name + '（目录）' : entry.name;
+
+        var icon = document.createElement('i');
+        icon.className = fileIcon(entry) + ' file-icon' +
+            (entry.type === 'dir' ? ' dir' : entry.type === 'link' ? ' link' : '');
+        row.appendChild(icon);
+
+        var name = document.createElement('span');
+        name.className = 'file-name';
+        name.textContent = entry.name;
+        row.appendChild(name);
+
+        var size = document.createElement('span');
+        size.className = 'file-size';
+        size.textContent = entry.type === 'dir' ? '' : formatBytes(entry.size);
+        row.appendChild(size);
+
+        var actions = document.createElement('span');
+        actions.className = 'file-actions';
+
+        function addAction(act, iconClass, title, danger) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'file-act' + (danger ? ' danger' : '');
+            btn.dataset.act = act;
+            btn.title = title;
+            btn.setAttribute('aria-label', title);
+            btn.innerHTML = '<i class="' + iconClass + '"></i>';
+            btn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                handleFileAction(browser, act, entry);
+            });
+            actions.appendChild(btn);
+        }
+
+        if (entry.type !== 'dir') {
+            addAction('edit', 'fa-regular fa-pen-to-square', '在线编辑', false);
+            addAction('download', 'fa-solid fa-arrow-down-to-line', '下载到本地', false);
+        }
+        addAction('rename', 'fa-solid fa-i-cursor', '重命名', false);
+        addAction('delete', 'fa-regular fa-trash-can', '删除', true);
+        row.appendChild(actions);
+
+        row.addEventListener('click', function () {
+            browser.selected = entry.name;
+            Array.prototype.forEach.call(browser.els.list.children, function (child) {
+                child.classList.toggle('selected', child === row);
+            });
+        });
+        row.addEventListener('dblclick', function () { openFileEntry(browser, entry); });
+        row.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                openFileEntry(browser, entry);
+            } else if (e.key === 'F2') {
+                e.preventDefault();
+                renameFileEntry(browser, entry);
+            } else if (e.key === 'Delete') {
+                e.preventDefault();
+                deleteFileEntry(browser, entry);
+            }
+        });
+
+        return row;
+    }
+
+    function renderFiles(browser) {
+        var list = browser.els.list;
+        if (!list) return;
+        var scroll = list.scrollTop;
+        list.innerHTML = '';
+        if (browser.els.count) browser.els.count.textContent = String(browser.entries.length);
+        if (browser.els.path) browser.els.path.value = browser.path || '';
+        renderBreadcrumb(browser);
+        renderBrowserTitle(browser);
+
+        if (browser.els.empty) {
+            var empty = !browser.entries.length;
+            browser.els.empty.classList.toggle('hidden', !empty);
+            if (empty) {
+                var span = browser.els.empty.querySelector('span');
+                if (span) span.textContent = browser.path ? '这个目录是空的' : '连接服务器后可浏览远程文件';
+            }
+        }
+
+        browser.entries.forEach(function (entry) {
+            list.appendChild(buildFileRow(browser, entry));
+        });
+
+        list.scrollTop = scroll;
+
+        if (browser.entries.length) {
+            var dirs = browser.entries.filter(function (entry) { return entry.type === 'dir'; }).length;
+            setBrowserStatus(browser, browser.entries.length + ' 项 · ' + dirs + ' 个目录 / ' +
+                (browser.entries.length - dirs) + ' 个文件', false);
+        } else {
+            setBrowserStatus(browser, '空目录', false);
+        }
+    }
+
+    function loadBrowserDir(browser, path, options) {
+        options = options || {};
+        if (!browser || browser.disposed) return;
+
+        var session = browserSession(browser);
+        if (!session) {
+            browser.seq += 1;
+            browser.loading = false;
+            renderFilesPlaceholder(browser, browser.docked
+                ? '连接服务器后可浏览远程文件'
+                : '会话已断开，请重新连接');
+            return;
+        }
+
+        var seq = ++browser.seq;
+        browser.loading = true;
+        if (!options.quiet) setBrowserStatus(browser, '正在读取目录…', false);
+
+        var raw = String(path == null ? '' : path).trim();
+        var start = (raw && raw.charAt(0) === '/')
+            ? Promise.resolve(raw)
+            : session.real.sftpRealpath(raw || '.');
+
+        start.then(function (resolved) {
+            if (seq !== browser.seq) return null;
+            return session.real.sftpList(resolved);
+        }).then(function (result) {
+            if (!result || seq !== browser.seq || browser.disposed) return;
+            browser.loading = false;
+            browser.path = result.path || '';
+            browser.sessionId = session.id;
+            browser.entries = result.entries || [];
+            browser.selected = '';
+            renderFiles(browser);
+        }).catch(function (err) {
+            if (seq !== browser.seq) return;
+            browser.loading = false;
+            var message = String(err && err.message || '读取目录失败');
+            setBrowserStatus(browser, message, true);
+            if (options.fromCwd && raw !== '/') {
+                loadBrowserDir(browser, '/', { noFallback: true, quiet: true });
+                return;
+            }
+            if (!options.noFallback) toast('读取远程目录失败：' + message, 'error');
+        });
+    }
+
+    function syncFileBrowser(browser, force) {
+        if (!browser || browser.disposed) return;
+        if (browser.docked && !browser.open) return;
+
+        var session = browserSession(browser);
+        if (!session) {
+            renderFilesPlaceholder(browser, browser.docked
+                ? '连接服务器后可浏览远程文件'
+                : '会话已断开，请重新连接');
+            return;
+        }
+
+        renderBrowserTitle(browser);
+
+        if (browser.docked) {
+            if (browser.sessionId !== session.id) {
+                browser.entries = [];
+                browser.path = '';
+                browser.selected = '';
+                browser.sessionId = session.id;
+                loadBrowserDir(browser, session.cwd || '.', { fromCwd: true });
+                return;
+            }
+            if (!browser.path) {
+                loadBrowserDir(browser, session.cwd || '.', { fromCwd: true });
+                return;
+            }
+        } else if (!browser.path) {
+            loadBrowserDir(browser, session.cwd || '.', { fromCwd: true });
+            return;
+        }
+
+        if (force) {
+            loadBrowserDir(browser, browser.path, { noFallback: true });
+            return;
+        }
+        renderFiles(browser);
+    }
+
+    function syncFileBrowsers() {
+        fileBrowsers.slice().forEach(function (browser) {
+            syncFileBrowser(browser);
+        });
+    }
+
+    function syncFilesPanel() {
+        if (files) syncFileBrowser(files, true);
+    }
+
+    function toggleFilesPanel(force) {
+        if (!files) return;
+        var open = typeof force === 'boolean' ? force : !files.open;
+        files.open = open;
+
+        var layout = $('ssh-layout');
+        if (layout) layout.classList.toggle('files-open', open);
+
+        var btn = $('btn-terminal-files');
+        if (btn) {
+            btn.classList.toggle('active', open);
+            btn.setAttribute('aria-pressed', open ? 'true' : 'false');
+        }
+
+        if (open) syncFileBrowser(files, true);
+    }
+
+    function initFileBrowsers() {
+        var panel = $('ssh-files-panel');
+        if (!panel || files) return;
+        panel.innerHTML = '';
+        files = createFileBrowser({ docked: true });
+        files.open = false;
+        files.root = panel;
+        mountFileBrowser(files, panel);
+    }
+
+    function openFileWindow(source) {
+        var browser = source || files;
+        var session = browserSession(browser);
+        if (!session) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+        var path = browser && browser.path ? browser.path : (session.cwd || '.');
+        createFloatingFileBrowser(session, path);
+    }
+
+    function createFloatingFileBrowser(session, path) {
+        var browser = createFileBrowser({ docked: false, sessionId: session.id });
+
+        var win = document.createElement('div');
+        win.className = 'files-window';
+        win.dataset.browserId = browser.id;
+        win.setAttribute('role', 'dialog');
+        win.setAttribute('aria-label', '远程文件窗口');
+
+        var width = Math.min(470, Math.max(330, Math.round(window.innerWidth * 0.32)));
+        var height = Math.min(580, Math.max(360, Math.round(window.innerHeight * 0.62)));
+        var offset = fileBrowsers.filter(function (item) { return !item.docked; }).length;
+        // 停靠面板打开时给右侧留出位置，避免新窗口一打开就盖住文件面板。
+        var reserved = (files && files.open && window.innerWidth > 1150) ? 320 : 24;
+        var left = Math.max(12, window.innerWidth - width - reserved - offset * 26);
+        var top = Math.max(12, 92 + offset * 28);
+
+        win.style.width = width + 'px';
+        win.style.height = height + 'px';
+        win.style.left = left + 'px';
+        win.style.top = top + 'px';
+        win.style.zIndex = String(++fileWindowZ);
+
+        var host = $('view-ssh') || document.body;
+        host.appendChild(win);
+        browser.root = win;
+        mountFileBrowser(browser, win);
+        fileBrowsers.push(browser);
+        enableFileWindowDrag(browser, win);
+
+        loadBrowserDir(browser, path, { fromCwd: true });
+        return browser;
+    }
+
+    function enableFileWindowDrag(browser, win) {
+        var head = browser.els.head;
+        if (!head) return;
+        var drag = null;
+
+        head.addEventListener('pointerdown', function (e) {
+            if (e.button !== 0) return;
+            if (e.target && e.target.closest && e.target.closest('button')) return;
+            drag = { x: e.clientX, y: e.clientY, left: win.offsetLeft, top: win.offsetTop };
+            head.classList.add('dragging');
+            win.style.zIndex = String(++fileWindowZ);
+            if (head.setPointerCapture) {
+                try { head.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            }
+            e.preventDefault();
+        });
+
+        head.addEventListener('pointermove', function (e) {
+            if (!drag) return;
+            var left = drag.left + (e.clientX - drag.x);
+            var top = drag.top + (e.clientY - drag.y);
+            var maxLeft = Math.max(0, window.innerWidth - 120);
+            var maxTop = Math.max(0, window.innerHeight - 44);
+            left = Math.min(Math.max(120 - win.offsetWidth, left), maxLeft);
+            top = Math.min(Math.max(0, top), maxTop);
+            win.style.left = left + 'px';
+            win.style.top = top + 'px';
+        });
+
+        function stopDrag() {
+            if (!drag) return;
+            drag = null;
+            head.classList.remove('dragging');
+        }
+        head.addEventListener('pointerup', stopDrag);
+        head.addEventListener('pointercancel', stopDrag);
+
+        win.addEventListener('pointerdown', function () {
+            win.style.zIndex = String(++fileWindowZ);
+        }, true);
+    }
+
+    function closeFileBrowser(browser) {
+        if (!browser || browser.disposed) return;
+        if (browser.docked) {
+            toggleFilesPanel(false);
+            return;
+        }
+
+        var pending = browser.transfers.filter(function (transfer) {
+            return transfer.kind === 'upload' && isPendingTransfer(transfer);
+        });
+
+        function dispose() {
+            browser.disposed = true;
+            browser.transfers.slice().forEach(function (transfer) {
+                cancelTransfer(browser, transfer, true);
+            });
+            if (browser.renderTimer) clearTimeout(browser.renderTimer);
+            if (browser.refreshTimer) clearTimeout(browser.refreshTimer);
+            if (browser.root && browser.root.parentNode) {
+                browser.root.parentNode.removeChild(browser.root);
+            }
+            var index = fileBrowsers.indexOf(browser);
+            if (index >= 0) fileBrowsers.splice(index, 1);
+        }
+
+        if (pending.length) {
+            confirmDialog({
+                title: '关闭文件窗口',
+                message: '还有 ' + pending.length + ' 个传输任务未完成，关闭窗口会取消它们。',
+                type: 'warning',
+                confirmText: '关闭并取消',
+                cancelText: '继续上传'
+            }).then(function (ok) {
+                if (ok) dispose();
+            });
+            return;
+        }
+
+        dispose();
+    }
+
+    function openFileEntry(browser, entry) {
+        if (entry.type === 'dir') {
+            loadBrowserDir(browser, filePathJoin(browser.path, entry.name));
+            return;
+        }
+        if (entry.type === 'link') {
+            var session = browserSession(browser);
+            if (!session) {
+                toast('请先连接服务器', 'error');
+                return;
+            }
+            var target = filePathJoin(browser.path, entry.name);
+            setBrowserStatus(browser, '正在解析 ' + entry.name + '…', false);
+            session.real.sftpStat(target).then(function (stats) {
+                if (stats.type === 'dir') loadBrowserDir(browser, target);
+                else openEditor(browser, { name: entry.name, type: 'file', size: stats.size });
+            }).catch(function (err) {
+                setBrowserStatus(browser, err.message || '无法解析链接', true);
+                toast('无法打开该链接：' + (err.message || '未知错误'), 'error');
+            });
+            return;
+        }
+        openEditor(browser, entry);
+    }
+
+    function handleFileAction(browser, action, entry) {
+        if (action === 'edit') openEditor(browser, entry);
+        else if (action === 'download') downloadFileEntry(browser, entry);
+        else if (action === 'rename') renameFileEntry(browser, entry);
+        else if (action === 'delete') deleteFileEntry(browser, entry);
+    }
+
+    // ---------------------------------------------------------------- 编辑器
+
+    function updateEditorState(text, tone) {
+        var el = $('file-editor-state');
+        if (!el) return;
+        el.textContent = text;
+        el.classList.toggle('dirty', tone === 'dirty');
+        el.classList.toggle('error', tone === 'error');
+    }
+
+    function resetEditor() {
+        fileEditor = {
+            browserId: '',
+            sessionId: '',
+            dir: '',
+            path: '',
+            name: '',
+            original: '',
+            dirty: false,
+            saving: false
+        };
+        var text = $('file-editor-text');
+        if (text) text.value = '';
+        updateEditorState('已保存', '');
+    }
+
+    function openEditor(browser, entry) {
+        var session = browserSession(browser);
+        if (!session) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+        if (entry.size > FILE_EDIT_LIMIT) {
+            toast('文件超过 ' + formatBytes(FILE_EDIT_LIMIT) + '，请下载后编辑', 'error');
+            return;
+        }
+
+        var target = filePathJoin(browser.path, entry.name);
+        setBrowserStatus(browser, '正在读取 ' + entry.name + '…', false);
+
+        session.real.sftpRead(target, FILE_EDIT_LIMIT).then(function (file) {
+            var bytes = file.bytes;
+            var probe = Math.min(bytes.length, 4096);
+            for (var i = 0; i < probe; i++) {
+                if (bytes[i] === 0) {
+                    setBrowserStatus(browser, '二进制文件，无法在线编辑', true);
+                    toast('这是二进制文件，请下载后用本地工具打开', 'error');
+                    return;
+                }
+            }
+
+            var text;
+            try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            } catch (e) {
+                setBrowserStatus(browser, '不是 UTF-8 文本', true);
+                toast('该文件不是 UTF-8 文本，无法在线编辑', 'error');
+                return;
+            }
+            if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+
+            fileEditor = {
+                browserId: browser.id,
+                sessionId: session.id,
+                dir: browser.path,
+                path: target,
+                name: entry.name,
+                original: text,
+                dirty: false,
+                saving: false
+            };
+
+            $('file-editor-name').textContent = entry.name;
+            $('file-editor-path').textContent = target;
+            $('file-editor-path').title = target;
+            $('file-editor-text').value = text;
+            updateEditorState('已保存', '');
+            setBrowserStatus(browser, '已打开 ' + entry.name + '（' + formatBytes(file.size) + '）', false);
+
+            openModal('ssh-file-editor-modal');
+            setTimeout(function () { $('file-editor-text').focus(); }, 60);
+        }).catch(function (err) {
+            setBrowserStatus(browser, err.message || '读取文件失败', true);
+            toast('读取文件失败：' + (err.message || '未知错误'), 'error');
+        });
+    }
+
+    function saveEditor() {
+        if (fileEditor.saving || !fileEditor.path) return;
+
+        var session = findSession(fileEditor.sessionId);
+        if (!session || session.status !== 'connected' || !session.real) {
+            toast('会话已断开，无法保存', 'error');
+            updateEditorState('会话已断开', 'error');
+            return;
+        }
+
+        var text = $('file-editor-text').value;
+        var bytes = new TextEncoder().encode(text);
+        if (bytes.length > FILE_EDIT_LIMIT) {
+            toast('内容超过 ' + formatBytes(FILE_EDIT_LIMIT) + '，无法保存', 'error');
+            return;
+        }
+
+        fileEditor.saving = true;
+        var saveBtn = $('btn-file-editor-save');
+        if (saveBtn) saveBtn.disabled = true;
+        updateEditorState('保存中…', '');
+
+        session.real.sftpWrite(fileEditor.path, bytes, function (done, total) {
+            var percent = total > 0 ? Math.round(done / total * 100) : 100;
+            updateEditorState('保存中 ' + percent + '%', '');
+        }).then(function () {
+            fileEditor.original = text;
+            fileEditor.dirty = false;
+            updateEditorState('已保存', '');
+            toast('已保存 ' + fileEditor.name, 'success');
+            var owner = fileBrowserById(fileEditor.browserId);
+            if (owner && owner.path === fileEditor.dir) {
+                loadBrowserDir(owner, owner.path, { noFallback: true, quiet: true });
+            }
+        }).catch(function (err) {
+            updateEditorState('保存失败', 'error');
+            toast('保存失败：' + (err.message || '未知错误'), 'error');
+        }).then(function () {
+            fileEditor.saving = false;
+            if (saveBtn) saveBtn.disabled = false;
+        });
+    }
+
+    function closeEditor() {
+        if (fileEditor.saving) return;
+        if (fileEditor.dirty) {
+            confirmDialog({
+                title: '放弃修改',
+                message: '文件尚未保存，关闭后将丢失本次修改。',
+                type: 'warning',
+                confirmText: '放弃修改',
+                cancelText: '继续编辑',
+                defaultConfirm: false
+            }).then(function (ok) {
+                if (!ok) return;
+                closeModal('ssh-file-editor-modal');
+                resetEditor();
+            });
+            return;
+        }
+        closeModal('ssh-file-editor-modal');
+        resetEditor();
+    }
+
+    // ------------------------------------------------------------ 传输队列
+
+    function transferPercent(transfer) {
+        if (transfer.status === 'done') return 100;
+        if (!transfer.size) return transfer.status === 'active' ? 4 : 0;
+        var percent = Math.round(transfer.loaded / transfer.size * 100);
+        return Math.max(0, Math.min(100, percent));
+    }
+
+    function sampleTransferSpeed(transfer, done) {
+        var now = Date.now();
+        if (!transfer.lastAt) {
+            transfer.lastAt = now;
+            transfer.lastLoaded = done;
+            return;
+        }
+        var seconds = (now - transfer.lastAt) / 1000;
+        if (seconds < 0.3) return;
+        var instant = Math.max(0, (done - transfer.lastLoaded) / seconds);
+        transfer.speed = transfer.speed > 0
+            ? transfer.speed * 0.65 + instant * 0.35
+            : instant;
+        transfer.lastAt = now;
+        transfer.lastLoaded = done;
+    }
+
+    function transferMetaText(transfer) {
+        if (transfer.status === 'active') {
+            var speed = formatSpeed(transfer.speed);
+            return transferPercent(transfer) + '%' + (speed ? ' · ' + speed : '');
+        }
+        if (transfer.status === 'paused') return '已暂停 · ' + transferPercent(transfer) + '%';
+        if (transfer.status === 'queued') return '等待中';
+        if (transfer.status === 'checking') return '检查中…';
+        if (transfer.status === 'reading') return '读取中…';
+        if (transfer.status === 'cancelling') return '取消中…';
+        if (transfer.status === 'done') return '已完成';
+        if (transfer.status === 'cancelled') return '已取消';
+        if (transfer.status === 'error') return '失败';
+        return '';
+    }
+
+    function transferDetailText(transfer) {
+        var parts = [];
+        if (transfer.size) {
+            parts.push(formatBytes(transfer.loaded) + ' / ' + formatBytes(transfer.size));
+        } else if (transfer.loaded) {
+            parts.push(formatBytes(transfer.loaded));
+        }
+        if (transfer.status === 'active' && transfer.speed > 0 && transfer.size > transfer.loaded) {
+            var eta = formatEta((transfer.size - transfer.loaded) / transfer.speed);
+            if (eta) parts.push('剩余 ' + eta);
+        }
+        if (transfer.message) parts.push(transfer.message);
+        return parts.join(' · ') || '—';
+    }
+
+    function buildTransferRow(browser, transfer) {
+        var row = document.createElement('div');
+        row.className = 'files-transfer ' + transfer.status +
+            (browser.selectedTransfer === transfer.id ? ' selected' : '');
+        row.dataset.id = transfer.id;
+        row.title = transfer.target || transfer.name;
+        row.tabIndex = 0;
+        row.setAttribute('role', 'listitem');
+        row.setAttribute('aria-label', transfer.name + '，' + transferMetaText(transfer));
+
+        var top = document.createElement('div');
+        top.className = 'files-transfer-top';
+
+        var icon = document.createElement('i');
+        var iconClass = transfer.kind === 'download'
+            ? 'fa-solid fa-arrow-down-to-line'
+            : transfer.status === 'done' ? 'fa-solid fa-circle-check'
+                : transfer.status === 'error' ? 'fa-solid fa-triangle-exclamation'
+                    : transfer.status === 'cancelled' ? 'fa-regular fa-circle-xmark'
+                        : transfer.status === 'paused' ? 'fa-regular fa-pause'
+                            : 'fa-solid fa-arrow-up-from-bracket';
+        icon.className = iconClass + ' files-transfer-icon';
+        top.appendChild(icon);
+
+        var name = document.createElement('span');
+        name.className = 'files-transfer-name';
+        name.textContent = transfer.name;
+        top.appendChild(name);
+
+        var meta = document.createElement('span');
+        meta.className = 'files-transfer-meta';
+        meta.textContent = transferMetaText(transfer);
+        top.appendChild(meta);
+        row.appendChild(top);
+
+        var bar = document.createElement('div');
+        bar.className = 'files-transfer-bar';
+        var fill = document.createElement('i');
+        fill.style.width = transferPercent(transfer) + '%';
+        bar.appendChild(fill);
+        row.appendChild(bar);
+
+        var sub = document.createElement('div');
+        sub.className = 'files-transfer-sub';
+        var detail = document.createElement('span');
+        detail.className = 'files-transfer-detail';
+        detail.textContent = transferDetailText(transfer);
+        sub.appendChild(detail);
+
+        var acts = document.createElement('span');
+        acts.className = 'files-transfer-acts';
+
+        if (transfer.kind === 'upload' && (transfer.status === 'active' || transfer.status === 'paused')) {
+            var pauseBtn = document.createElement('button');
+            pauseBtn.type = 'button';
+            pauseBtn.className = 'files-transfer-act';
+            pauseBtn.title = transfer.status === 'paused' ? '继续上传' : '暂停上传';
+            pauseBtn.setAttribute('aria-label', pauseBtn.title);
+            pauseBtn.innerHTML = '<i class="fa-regular ' +
+                (transfer.status === 'paused' ? 'fa-play' : 'fa-pause') + '"></i>';
+            pauseBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                pauseTransfer(browser, transfer, transfer.status === 'paused');
+            });
+            acts.appendChild(pauseBtn);
+        }
+
+        if (transfer.kind === 'upload' && isPendingTransfer(transfer)) {
+            var cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'files-transfer-act danger';
+            cancelBtn.title = '取消上传';
+            cancelBtn.setAttribute('aria-label', '取消上传');
+            cancelBtn.innerHTML = '<i class="fa-regular fa-circle-xmark"></i>';
+            cancelBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                cancelTransfer(browser, transfer);
+            });
+            acts.appendChild(cancelBtn);
+        }
+
+        if (acts.children.length) sub.appendChild(acts);
+        row.appendChild(sub);
+
+        row.addEventListener('click', function () {
+            browser.selectedTransfer = transfer.id;
+            renderTransfers(browser);
+        });
+        row.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            browser.selectedTransfer = transfer.id;
+            renderTransfers(browser);
+        });
+
+        return row;
+    }
+
+    function selectedTransfer(browser) {
+        for (var i = 0; i < browser.transfers.length; i++) {
+            if (browser.transfers[i].id === browser.selectedTransfer) return browser.transfers[i];
+        }
+        return null;
+    }
+
+    function renderTransfers(browser) {
+        if (!browser || browser.disposed) return;
+        var els = browser.els;
+        if (!els.transfers || !els.transferList) return;
+
+        var items = browser.transfers;
+        els.transfers.classList.toggle('hidden', !items.length);
+        if (els.transferCount) els.transferCount.textContent = String(items.length);
+
+        var scroll = els.transferList.scrollTop;
+        els.transferList.innerHTML = '';
+        items.forEach(function (transfer) {
+            els.transferList.appendChild(buildTransferRow(browser, transfer));
+        });
+        els.transferList.scrollTop = scroll;
+
+        var selected = selectedTransfer(browser);
+        if (els.transferPause) {
+            var pausable = !!selected && selected.kind === 'upload' &&
+                (selected.status === 'active' || selected.status === 'paused');
+            els.transferPause.disabled = !pausable;
+            els.transferPause.innerHTML = '<i class="fa-regular ' +
+                (selected && selected.status === 'paused' ? 'fa-play' : 'fa-pause') + '"></i>';
+            els.transferPause.title = selected && selected.status === 'paused'
+                ? '继续选中的上传' : '暂停选中的上传';
+        }
+        if (els.transferCancel) {
+            els.transferCancel.disabled = !selected || selected.kind !== 'upload' ||
+                !isPendingTransfer(selected);
+        }
+        if (els.transferClear) {
+            els.transferClear.disabled = !items.some(function (transfer) {
+                return !isPendingTransfer(transfer);
+            });
+        }
+    }
+
+    function scheduleTransferRender(browser) {
+        if (browser.renderTimer) return;
+        browser.renderTimer = setTimeout(function () {
+            browser.renderTimer = null;
+            if (browser.disposed) return;
+            renderTransfers(browser);
+        }, 100);
+    }
+
+    function finishTransfer(transfer, status, message) {
+        transfer.status = status;
+        transfer.message = message || '';
+        transfer.speed = 0;
+        transfer.control = null;
+    }
+
+    function noteUploadResult(browser, transfer, status) {
+        if (transfer.noted) return;
+        transfer.noted = true;
+        var stats = browser.uploadStats;
+        if (!stats) return;
+        if (status === 'done') stats.ok += 1;
+        else if (status !== 'cancelled') stats.fail += 1;
+
+        var pending = browser.transfers.some(function (item) {
+            return item.kind === 'upload' && isPendingTransfer(item);
+        });
+        if (pending) return;
+
+        browser.uploadStats = null;
+        if (stats.fail) {
+            toast('上传完成：成功 ' + stats.ok + ' 个，失败 ' + stats.fail + ' 个', 'error');
+        } else if (stats.ok) {
+            toast('已上传 ' + stats.ok + ' 个文件', 'success');
+        }
+    }
+
+    function pauseTransfer(browser, transfer, resume) {
+        if (!transfer) return;
+        if (transfer.kind !== 'upload') return;
+        if (resume) {
+            if (transfer.status !== 'paused') return;
+            if (transfer.control && transfer.control.resume) {
+                transfer.control.resume();
+                transfer.status = 'active';
+                transfer.lastAt = 0;
+                transfer.lastLoaded = transfer.loaded;
+                renderTransfers(browser);
+                return;
+            }
+            transfer.status = 'queued';
+            renderTransfers(browser);
+            pumpUploads(browser);
+            return;
+        }
+        if (transfer.status !== 'active') {
+            toast('只能暂停正在上传的文件', 'info');
+            return;
+        }
+        if (!transfer.control || !transfer.control.pause) {
+            toast('该任务暂不支持暂停', 'info');
+            return;
+        }
+        transfer.control.pause();
+        transfer.status = 'paused';
+        transfer.speed = 0;
+        renderTransfers(browser);
+    }
+
+    function cancelTransfer(browser, transfer, silent) {
+        if (!transfer || !isPendingTransfer(transfer)) return;
+        if (transfer.kind !== 'upload') {
+            if (!silent) toast('下载任务只能等待完成', 'info');
+            return;
+        }
+        transfer.cancelled = true;
+
+        if (transfer.control && transfer.control.cancel) {
+            transfer.control.cancel();
+        }
+
+        if (transfer.status === 'active' || transfer.status === 'paused') {
+            transfer.status = 'cancelling';
+        } else {
+            finishTransfer(transfer, 'cancelled', '');
+            noteUploadResult(browser, transfer, 'cancelled');
+            if (!browser.disposed) renderTransfers(browser);
+        }
+
+        if (!silent) toast('已取消 ' + transfer.name, 'info');
+    }
+
+    function toggleSelectedTransfer(browser) {
+        var transfer = selectedTransfer(browser);
+        if (!transfer) {
+            toast('请先选择要暂停或继续的上传任务', 'info');
+            return;
+        }
+        if (transfer.kind !== 'upload') {
+            toast('下载任务不支持暂停', 'info');
+            return;
+        }
+        if (transfer.status === 'active') pauseTransfer(browser, transfer, false);
+        else if (transfer.status === 'paused') pauseTransfer(browser, transfer, true);
+        else if (transfer.status === 'queued') toast('该文件还在排队，可以直接取消', 'info');
+        else toast('该任务已经结束', 'info');
+    }
+
+    function refreshBrowserDir(browser, dir) {
+        if (!browser || browser.disposed || browser.path !== dir) return;
+        if (browser.refreshTimer) clearTimeout(browser.refreshTimer);
+        browser.refreshTimer = setTimeout(function () {
+            browser.refreshTimer = null;
+            if (browser.disposed || browser.path !== dir) return;
+            loadBrowserDir(browser, dir, { noFallback: true, quiet: true });
+        }, 260);
+    }
+
+    // ------------------------------------------------------------ 上传
+
+    function pickUpload(browser) {
+        if (!browserSession(browser)) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+        if (!browser.path) {
+            toast('请先打开一个远程目录', 'error');
+            return;
+        }
+        if (!browser.els.uploadInput) return;
+        browser.els.uploadInput.value = '';
+        browser.els.uploadInput.click();
+    }
+
+    function readLocalFile(file) {
+        if (file && typeof file.arrayBuffer === 'function') {
+            return file.arrayBuffer().then(function (buffer) {
+                return new Uint8Array(buffer);
+            });
+        }
+        return new Promise(function (resolve, reject) {
+            var reader = new FileReader();
+            reader.onload = function () { resolve(new Uint8Array(reader.result)); };
+            reader.onerror = function () { reject(reader.error || new Error('读取本地文件失败')); };
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    function uploadFiles(browser, fileList) {
+        if (!browser) browser = files;
+        var session = browserSession(browser);
+        if (!session) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+        if (!browser.path) {
+            toast('请先打开一个远程目录', 'error');
+            return;
+        }
+
+        var list = Array.prototype.slice.call(fileList || []);
+        if (!list.length) return;
+
+        var dir = browser.path;
+        var created = [];
+
+        list.forEach(function (file) {
+            fileTransferSeq += 1;
+            var transfer = {
+                id: 'ft' + fileTransferSeq,
+                kind: 'upload',
+                name: file.name,
+                file: file,
+                size: file.size,
+                loaded: 0,
+                dir: dir,
+                target: filePathJoin(dir, file.name),
+                sessionId: session.id,
+                status: 'queued',
+                speed: 0,
+                message: '',
+                control: null,
+                cancelled: false,
+                noted: false,
+                lastAt: 0,
+                lastLoaded: 0,
+                startedAt: 0
+            };
+            browser.transfers.push(transfer);
+            created.push(transfer);
+        });
+
+        if (!browser.uploadStats) browser.uploadStats = { ok: 0, fail: 0 };
+        browser.selectedTransfer = created[0].id;
+        renderTransfers(browser);
+        pumpUploads(browser);
+    }
+
+    function pumpUploads(browser) {
+        if (!browser || browser.disposed || browser.uploadActive) return;
+
+        var next = null;
+        for (var i = 0; i < browser.transfers.length; i++) {
+            var transfer = browser.transfers[i];
+            if (transfer.kind === 'upload' && transfer.status === 'queued') {
+                next = transfer;
+                break;
+            }
+        }
+        if (!next) return;
+
+        browser.uploadActive = true;
+        processUpload(browser, next).then(function () {
+            browser.uploadActive = false;
+            if (browser.disposed) return;
+            setTimeout(function () { pumpUploads(browser); }, 40);
+        });
+    }
+
+    function processUpload(browser, transfer) {
+        var session = findSession(transfer.sessionId);
+        if (!session || session.status !== 'connected' || !session.real) {
+            finishTransfer(transfer, 'error', '会话已断开');
+            noteUploadResult(browser, transfer, 'error');
+            renderTransfers(browser);
+            return Promise.resolve();
+        }
+
+        if (transfer.size > FILE_UPLOAD_LIMIT) {
+            finishTransfer(transfer, 'error', '超过 ' + formatBytes(FILE_UPLOAD_LIMIT));
+            noteUploadResult(browser, transfer, 'error');
+            renderTransfers(browser);
+            return Promise.resolve();
+        }
+
+        transfer.status = 'checking';
+        transfer.message = '';
+        renderTransfers(browser);
+
+        return session.real.sftpStat(transfer.target).catch(function () {
+            return null;
+        }).then(function (stats) {
+            if (transfer.cancelled) throw new Error('__cancelled__');
+            if (stats && stats.type === 'dir') throw new Error('远程已存在同名目录');
+            if (stats && stats.type !== 'dir') {
+                return confirmDialog({
+                    title: '覆盖远程文件',
+                    message: '远程已存在 ' + transfer.target + '，是否覆盖？',
+                    type: 'warning',
+                    confirmText: '覆盖'
+                }).then(function (ok) {
+                    if (!ok) throw new Error('__skip__');
+                });
+            }
+            return null;
+        }).then(function () {
+            if (transfer.cancelled) throw new Error('__cancelled__');
+            transfer.status = 'reading';
+            renderTransfers(browser);
+            return readLocalFile(transfer.file);
+        }).then(function (bytes) {
+            if (transfer.cancelled) throw new Error('__cancelled__');
+            if (!bytes.length && transfer.size) throw new Error('读取到的内容为空');
+
+            transfer.status = 'active';
+            transfer.startedAt = Date.now();
+            transfer.lastAt = 0;
+            transfer.lastLoaded = 0;
+            transfer.speed = 0;
+            renderTransfers(browser);
+
+            var task = session.real.sftpWrite(transfer.target, bytes, function (done, total) {
+                if (transfer.status !== 'active' && transfer.status !== 'paused') return;
+                transfer.loaded = done;
+                if (total && total !== transfer.size) transfer.size = total;
+                if (transfer.status === 'active') sampleTransferSpeed(transfer, done);
+                scheduleTransferRender(browser);
+            });
+            transfer.control = task;
+
+            return task.then(function () {
+                if (transfer.cancelled) throw new Error('__cancelled__');
+                transfer.loaded = transfer.size || bytes.length;
+                finishTransfer(transfer, 'done', '');
+                noteUploadResult(browser, transfer, 'done');
+                renderTransfers(browser);
+                refreshBrowserDir(browser, transfer.dir);
+            }).catch(function (err) {
+                if (transfer.cancelled) {
+                    finishTransfer(transfer, 'cancelled', '');
+                    noteUploadResult(browser, transfer, 'cancelled');
+                } else {
+                    finishTransfer(transfer, 'error', err && err.message || '上传失败');
+                    noteUploadResult(browser, transfer, 'error');
+                }
+                renderTransfers(browser);
+            });
+        }).catch(function (err) {
+            if (transfer.cancelled || (err && err.message === '__skip__')) {
+                finishTransfer(transfer, 'cancelled', err && err.message === '__skip__' ? '已跳过' : '');
+                noteUploadResult(browser, transfer, 'cancelled');
+            } else {
+                finishTransfer(transfer, 'error', err && err.message || '上传失败');
+                noteUploadResult(browser, transfer, 'error');
+            }
+            renderTransfers(browser);
+        });
+    }
+
+    // ------------------------------------------------------------ 下载
+
+    function saveLocalFile(name, bytes) {
+        var blob = new Blob([bytes], { type: 'application/octet-stream' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = name || 'download';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    }
+
+    function downloadFileEntry(browser, entry) {
+        var session = browserSession(browser);
+        if (!session) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+        if (entry.size > FILE_DOWNLOAD_LIMIT) {
+            toast('文件超过 ' + formatBytes(FILE_DOWNLOAD_LIMIT) + '，请使用命令行工具下载', 'error');
+            return;
+        }
+
+        var target = filePathJoin(browser.path, entry.name);
+        fileTransferSeq += 1;
+        var transfer = {
+            id: 'ft' + fileTransferSeq,
+            kind: 'download',
+            name: entry.name,
+            size: entry.size,
+            loaded: 0,
+            dir: browser.path,
+            target: target,
+            sessionId: session.id,
+            status: 'active',
+            speed: 0,
+            message: '',
+            control: null,
+            cancelled: false,
+            noted: false,
+            lastAt: 0,
+            lastLoaded: 0,
+            startedAt: Date.now()
+        };
+        browser.transfers.push(transfer);
+        browser.selectedTransfer = transfer.id;
+        renderTransfers(browser);
+
+        session.real.sftpDownload(target, function (done, total) {
+            transfer.loaded = done;
+            if (total) transfer.size = total;
+            sampleTransferSpeed(transfer, done);
+            scheduleTransferRender(browser);
+        }).then(function (file) {
+            transfer.loaded = transfer.size || file.size;
+            finishTransfer(transfer, 'done', '');
+            renderTransfers(browser);
+            setBrowserStatus(browser, '已下载 ' + entry.name + '（' + formatBytes(file.size) + '）', false);
+            saveLocalFile(entry.name, file.bytes);
+            toast('已开始下载 ' + entry.name, 'success');
+        }).catch(function (err) {
+            finishTransfer(transfer, 'error', err && err.message || '下载失败');
+            renderTransfers(browser);
+            setBrowserStatus(browser, err && err.message || '下载失败', true);
+            toast('下载失败：' + (err && err.message || '未知错误'), 'error');
+        });
+    }
+
+    // ------------------------------------------------------------ 新建 / 改名 / 删除
+
+    function newRemoteFile(browser) {
+        var session = browserSession(browser);
+        if (!session || !browser.path) {
+            toast('请先连接服务器并打开远程目录', 'error');
+            return;
+        }
+
+        openPrompt({
+            title: '新建文件',
+            label: '文件名',
+            placeholder: '例如 notes.md',
+            validator: function (value) {
+                if (value.indexOf('/') !== -1) {
+                    toast('文件名不能包含斜杠', 'error');
+                    return false;
+                }
+                if (browser.entries.some(function (entry) { return entry.name === value; })) {
+                    toast('同名文件或目录已存在', 'error');
+                    return false;
+                }
+                return true;
+            },
+            onConfirm: function (name) {
+                var target = filePathJoin(browser.path, name);
+                session.real.sftpWrite(target, new Uint8Array(0)).then(function () {
+                    toast('已创建 ' + name, 'success');
+                    loadBrowserDir(browser, browser.path, { noFallback: true });
+                    openEditor(browser, { name: name, type: 'file', size: 0 });
+                }).catch(function (err) {
+                    toast('创建文件失败：' + (err.message || '未知错误'), 'error');
+                });
+            }
+        });
+    }
+
+    function newRemoteDir(browser) {
+        var session = browserSession(browser);
+        if (!session || !browser.path) {
+            toast('请先连接服务器并打开远程目录', 'error');
+            return;
+        }
+
+        openPrompt({
+            title: '新建文件夹',
+            label: '文件夹名称',
+            placeholder: '例如 logs',
+            validator: function (value) {
+                if (value.indexOf('/') !== -1) {
+                    toast('名称不能包含斜杠', 'error');
+                    return false;
+                }
+                if (browser.entries.some(function (entry) { return entry.name === value; })) {
+                    toast('同名文件或目录已存在', 'error');
+                    return false;
+                }
+                return true;
+            },
+            onConfirm: function (name) {
+                var target = filePathJoin(browser.path, name);
+                session.real.sftpMkdir(target).then(function () {
+                    toast('已创建文件夹 ' + name, 'success');
+                    loadBrowserDir(browser, browser.path, { noFallback: true });
+                }).catch(function (err) {
+                    toast('创建文件夹失败：' + (err.message || '未知错误'), 'error');
+                });
+            }
+        });
+    }
+
+    function renameFileEntry(browser, entry) {
+        var session = browserSession(browser);
+        if (!session) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+
+        openPrompt({
+            title: '重命名',
+            label: '新名称',
+            value: entry.name,
+            validator: function (value) {
+                if (value.indexOf('/') !== -1) {
+                    toast('名称不能包含斜杠', 'error');
+                    return false;
+                }
+                if (value !== entry.name && browser.entries.some(function (item) { return item.name === value; })) {
+                    toast('同名文件或目录已存在', 'error');
+                    return false;
+                }
+                return true;
+            },
+            onConfirm: function (name) {
+                if (name === entry.name) return;
+                var from = filePathJoin(browser.path, entry.name);
+                var to = filePathJoin(browser.path, name);
+                session.real.sftpRename(from, to).then(function () {
+                    toast('已重命名为 ' + name, 'success');
+                    if (fileEditor.path === from) {
+                        fileEditor.path = to;
+                        fileEditor.name = name;
+                        $('file-editor-name').textContent = name;
+                        $('file-editor-path').textContent = to;
+                        $('file-editor-path').title = to;
+                    }
+                    loadBrowserDir(browser, browser.path, { noFallback: true });
+                }).catch(function (err) {
+                    toast('重命名失败：' + (err.message || '未知错误'), 'error');
+                });
+            }
+        });
+    }
+
+    function deleteFileEntry(browser, entry) {
+        var session = browserSession(browser);
+        if (!session) {
+            toast('请先连接服务器', 'error');
+            return;
+        }
+
+        var target = filePathJoin(browser.path, entry.name);
+        var isDir = entry.type === 'dir';
+
+        confirmDialog({
+            title: isDir ? '删除远程目录' : '删除远程文件',
+            message: '确定删除 ' + target + ' 吗？' +
+                (isDir ? '目录及其所有内容会被递归删除，' : '') + '此操作不可撤销。',
+            type: 'danger',
+            confirmText: '删除'
+        }).then(function (ok) {
+            if (!ok) return;
+            setBrowserStatus(browser, '正在删除 ' + entry.name + '…', false);
+            session.real.sftpRemove(target).then(function () {
+                toast('已删除 ' + entry.name, 'success');
+                if (fileEditor.path === target) {
+                    closeModal('ssh-file-editor-modal');
+                    resetEditor();
+                }
+                loadBrowserDir(browser, browser.path, { noFallback: true });
+            }).catch(function (err) {
+                setBrowserStatus(browser, err.message || '删除失败', true);
+                toast('删除失败：' + (err.message || '未知错误'), 'error');
+            });
+        });
+    }
+
+    // ======================================================================
     // 真实 SSH 桥接设置
     // ======================================================================
 
@@ -2228,6 +3911,7 @@
         els.bridgeDot = $('ssh-bridge-dot');
         els.bridgeStatusRow = $('ssh-bridge-status');
         els.bridgeStatusText = $('ssh-bridge-status-text');
+        els.filesPanel = $('ssh-files-panel');
     }
 
     function bindEye(btnId, inputId) {
@@ -2388,6 +4072,64 @@
         var copyCwdBtn = $('btn-copy-cwd');
         if (copyCwdBtn) copyCwdBtn.addEventListener('click', copyCurrentCwd);
 
+        // 远程文件面板：停靠面板与浮动窗口共用同一套浏览器实例
+        initFileBrowsers();
+
+        var filesToggle = $('btn-terminal-files');
+        if (filesToggle) filesToggle.addEventListener('click', function () { toggleFilesPanel(); });
+
+        // 远程文件编辑器
+        var editorText = $('file-editor-text');
+        if (editorText) {
+            editorText.addEventListener('input', function () {
+                if (!fileEditor.dirty) {
+                    fileEditor.dirty = true;
+                    updateEditorState('未保存', 'dirty');
+                }
+            });
+            editorText.addEventListener('keydown', function (e) {
+                if (e.key !== 'Tab') return;
+                e.preventDefault();
+                var start = editorText.selectionStart;
+                var end = editorText.selectionEnd;
+                var value = editorText.value;
+                var indent = '    ';
+                editorText.value = value.slice(0, start) + indent + value.slice(end);
+                editorText.selectionStart = start + indent.length;
+                editorText.selectionEnd = start + indent.length;
+                if (!fileEditor.dirty) {
+                    fileEditor.dirty = true;
+                    updateEditorState('未保存', 'dirty');
+                }
+            });
+        }
+
+        var editorSave = $('btn-file-editor-save');
+        if (editorSave) editorSave.addEventListener('click', saveEditor);
+
+        var editorCancel = $('btn-file-editor-cancel');
+        if (editorCancel) editorCancel.addEventListener('click', closeEditor);
+
+        var editorModal = $('ssh-file-editor-modal');
+        if (editorModal) {
+            editorModal.addEventListener('mousedown', function (e) {
+                if (e.target === editorModal || (e.target.classList && e.target.classList.contains('modal-overlay'))) {
+                    closeEditor();
+                }
+            });
+            Array.prototype.forEach.call(editorModal.querySelectorAll('[data-close]'), function (btn) {
+                btn.addEventListener('click', closeEditor);
+            });
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (!(e.ctrlKey || e.metaKey) || String(e.key).toLowerCase() !== 's') return;
+            var modal = $('ssh-file-editor-modal');
+            if (!modal || !modal.classList.contains('visible')) return;
+            e.preventDefault();
+            saveEditor();
+        });
+
         var bridgeBtn = $('btn-ssh-bridge');
         if (bridgeBtn) bridgeBtn.addEventListener('click', openBridgeModal);
 
@@ -2468,13 +4210,16 @@
 
         document.addEventListener('keydown', function (e) {
             if (e.key !== 'Escape') return;
+            if (document.querySelector('.meow-confirm-overlay')) return;
 
             var layout = $('ssh-layout');
             if (layout) layout.classList.remove('commands-open');
 
-            ['ssh-server-modal', 'ssh-connect-modal', 'ssh-bridge-modal', 'ssh-cmd-modal', 'ssh-xshell-modal', 'glass-prompt-modal'].forEach(function (id) {
+            ['ssh-server-modal', 'ssh-connect-modal', 'ssh-bridge-modal', 'ssh-cmd-modal', 'ssh-xshell-modal', 'ssh-file-editor-modal', 'glass-prompt-modal'].forEach(function (id) {
                 var modal = $(id);
-                if (modal && modal.classList.contains('visible')) closeModal(id);
+                if (!modal || !modal.classList.contains('visible')) return;
+                if (id === 'ssh-file-editor-modal') closeEditor();
+                else closeModal(id);
             });
         });
 

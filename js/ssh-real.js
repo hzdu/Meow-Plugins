@@ -16,6 +16,34 @@
         return bytes;
     }
 
+    function bytesToBase64(bytes) {
+        var chunk = 0x8000;
+        var parts = [];
+        for (var i = 0; i < bytes.length; i += chunk) {
+            var slice = bytes.subarray(i, Math.min(i + chunk, bytes.length));
+            parts.push(String.fromCharCode.apply(null, slice));
+        }
+        return btoa(parts.join(''));
+    }
+
+    function concatBytes(parts, total) {
+        var size = total;
+        if (typeof size !== 'number' || !(size >= 0)) {
+            size = 0;
+            for (var i = 0; i < parts.length; i++) size += parts[i].length;
+        }
+        var out = new Uint8Array(size);
+        var offset = 0;
+        for (var j = 0; j < parts.length; j++) {
+            out.set(parts[j], offset);
+            offset += parts[j].length;
+        }
+        return out.subarray(0, offset);
+    }
+
+    // 分片大小要与桥接端的 HTTP 消息上限匹配：192KB 原文 base64 后约 256KB。
+    var SFTP_CHUNK_BYTES = 192 * 1024;
+
     function buildWsUrl(base, token) {
         var url;
         try {
@@ -317,6 +345,62 @@
         var cwdTitleListener = null;
         var cwdWriteListener = null;
 
+        var sftpSeq = 0;
+        var sftpRequests = new Map();
+        var sftpStreams = new Map();
+
+        function nextSftpId() {
+            sftpSeq += 1;
+            return 'sf' + sftpSeq.toString(36) + Math.random().toString(36).slice(2, 6);
+        }
+
+        function nextSftpToken() {
+            return 'tk' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        }
+
+        function settleSftp(reason) {
+            var err = new Error(reason || 'SSH 会话已断开。');
+            sftpRequests.forEach(function (entry) {
+                clearTimeout(entry.timer);
+                try { entry.reject(err); } catch (e) { /* ignore */ }
+            });
+            sftpRequests.clear();
+            sftpStreams.forEach(function (entry) {
+                clearTimeout(entry.timer);
+                try { if (entry.onError) entry.onError({ message: err.message }); } catch (e) { /* ignore */ }
+            });
+            sftpStreams.clear();
+        }
+
+        function sftpRequest(payload, timeoutMs) {
+            return new Promise(function (resolve, reject) {
+                if (!connected) {
+                    reject(new Error('SSH 会话未连接。'));
+                    return;
+                }
+                var reqId = nextSftpId();
+                var timer = setTimeout(function () {
+                    sftpRequests.delete(reqId);
+                    reject(new Error('远程文件操作超时，请重试。'));
+                }, timeoutMs || 30000);
+                sftpRequests.set(reqId, { resolve: resolve, reject: reject, timer: timer });
+
+                var message = { type: 'sftp', id: sessionId, reqId: reqId };
+                Object.keys(payload || {}).forEach(function (key) {
+                    message[key] = payload[key];
+                });
+                if (!sendJson(message)) {
+                    clearTimeout(timer);
+                    sftpRequests.delete(reqId);
+                    reject(new Error('桥接连接已断开。'));
+                }
+            });
+        }
+
+        function sftpAbort(token) {
+            sendJson({ type: 'sftp', id: sessionId, reqId: nextSftpId(), op: 'put-abort', token: token });
+        }
+
         function setCwd(next, source) {
             var value = normalizeCwd(next);
             if (!value) return;
@@ -504,6 +588,29 @@
                     }
                 } else if (msg.type === 'hostkey') {
                     if (options.onHostKey) options.onHostKey(msg);
+                } else if (msg.type === 'sftp-ok') {
+                    var request = sftpRequests.get(msg.reqId);
+                    if (!request) return;
+                    clearTimeout(request.timer);
+                    sftpRequests.delete(msg.reqId);
+                    request.resolve(msg);
+                } else if (msg.type === 'sftp-error') {
+                    var failed = sftpRequests.get(msg.reqId);
+                    if (failed) {
+                        clearTimeout(failed.timer);
+                        sftpRequests.delete(msg.reqId);
+                        failed.reject(new Error(msg.message || '远程文件操作失败。'));
+                        return;
+                    }
+                    var stream = sftpStreams.get(msg.token);
+                    if (stream) {
+                        sftpStreams.delete(msg.token);
+                        clearTimeout(stream.timer);
+                        if (stream.onError) stream.onError(msg);
+                    }
+                } else if (msg.type === 'sftp-chunk') {
+                    var target = sftpStreams.get(msg.token);
+                    if (target && target.onChunk) target.onChunk(msg);
                 } else if (msg.type === 'error') {
                     pendingError = msg.message || 'SSH 连接失败';
                     clearConnectTimer();
@@ -513,6 +620,7 @@
                 } else if (msg.type === 'closed') {
                     connected = false;
                     clearConnectTimer();
+                    settleSftp('SSH 会话已断开。');
                     if (intentionallyClosed || closeNotified) return;
                     closeNotified = true;
                     if (options.onStatus) options.onStatus('closed');
@@ -535,6 +643,7 @@
             ws.onclose = function (event) {
                 connected = false;
                 clearConnectTimer();
+                settleSftp('桥接连接已断开。');
                 if (disposed || intentionallyClosed || closeNotified) return;
                 if (options.onStatus) options.onStatus('closed');
                 if (event && event.code !== 1000 && !pendingError) {
@@ -570,6 +679,225 @@
             focus();
         }
 
+        // ==================================================================
+        // SFTP：远程文件浏览 / 上传 / 下载 / 在线编辑
+        // ==================================================================
+
+        function sftpRealpath(path) {
+            var value = String(path == null ? '' : path).trim();
+            // '~' 是 shell 语法，SFTP 服务端不会展开；先解析登录目录再拼接。
+            if (!value || value === '~' || value.indexOf('~/') === 0) {
+                var rest = value.indexOf('~/') === 0 ? value.slice(2) : '';
+                return sftpRequest({ op: 'realpath', path: '.' }, 15000).then(function (msg) {
+                    var home = msg.path || '/';
+                    if (!rest) return home;
+                    return home.replace(/\/+$/, '') + '/' + rest;
+                });
+            }
+            return sftpRequest({ op: 'realpath', path: value }, 15000).then(function (msg) {
+                return msg.path || value;
+            });
+        }
+
+        function sftpList(path) {
+            return sftpRequest({ op: 'list', path: path }, 20000).then(function (msg) {
+                return { path: msg.path || path, entries: msg.entries || [] };
+            });
+        }
+
+        function sftpStat(path) {
+            return sftpRequest({ op: 'stat', path: path }, 15000).then(function (msg) {
+                return {
+                    path: msg.path || path,
+                    size: msg.size || 0,
+                    mtime: msg.mtime || 0,
+                    type: msg.type || 'file'
+                };
+            });
+        }
+
+        function sftpRead(path, maxBytes) {
+            return sftpRequest({ op: 'read', path: path, maxBytes: maxBytes || 0 }, 60000).then(function (msg) {
+                var bytes = base64ToBytes(msg.data);
+                return {
+                    path: msg.path || path,
+                    bytes: bytes,
+                    size: typeof msg.size === 'number' ? msg.size : bytes.length,
+                    mtime: msg.mtime || 0
+                };
+            });
+        }
+
+        // 返回的 Promise 额外带有 pause()/resume()/cancel()/progress()，
+        // 供上传队列实现单文件暂停、继续与取消。
+        function sftpWrite(path, bytes, onProgress) {
+            var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+            var total = data.length;
+            var token = nextSftpToken();
+            var offset = 0;
+            var paused = false;
+            var cancelled = false;
+            var waiters = [];
+
+            function releaseWaiters() {
+                var list = waiters;
+                waiters = [];
+                for (var i = 0; i < list.length; i++) {
+                    try { list[i](); } catch (e) { /* ignore */ }
+                }
+            }
+
+            function checkpoint() {
+                if (cancelled) return Promise.reject(new Error('__cancelled__'));
+                if (!paused) return Promise.resolve();
+                return new Promise(function (resolve) {
+                    waiters.push(resolve);
+                }).then(checkpoint);
+            }
+
+            function sendChunk() {
+                if (cancelled) return Promise.reject(new Error('__cancelled__'));
+                if (offset >= total) return Promise.resolve();
+                return checkpoint().then(function () {
+                    if (cancelled) throw new Error('__cancelled__');
+                    if (offset >= total) return null;
+                    var end = Math.min(offset + SFTP_CHUNK_BYTES, total);
+                    var payload = { op: 'put-chunk', token: token, data: bytesToBase64(data.subarray(offset, end)) };
+                    offset = end;
+                    return sftpRequest(payload, 60000).then(function () {
+                        if (onProgress) {
+                            try { onProgress(offset, total); } catch (e) { /* ignore */ }
+                        }
+                        return sendChunk();
+                    });
+                });
+            }
+
+            var task = sftpRequest({ op: 'put-start', token: token, path: path, size: total }, 30000)
+                .then(sendChunk)
+                .then(function () {
+                    if (cancelled) throw new Error('__cancelled__');
+                    return sftpRequest({ op: 'put-end', token: token }, 180000);
+                })
+                .then(function (msg) {
+                    return { path: msg.path || path, size: total };
+                })
+                .catch(function (err) {
+                    if (!cancelled) sftpAbort(token);
+                    throw err;
+                });
+
+            task.pause = function () {
+                if (cancelled || paused) return false;
+                paused = true;
+                return true;
+            };
+            task.resume = function () {
+                if (cancelled || !paused) return false;
+                paused = false;
+                releaseWaiters();
+                return true;
+            };
+            task.cancel = function () {
+                if (cancelled) return false;
+                cancelled = true;
+                releaseWaiters();
+                sftpAbort(token);
+                return true;
+            };
+            task.progress = function () {
+                return { loaded: offset, total: total };
+            };
+            return task;
+        }
+
+        function sftpDownload(path, onProgress) {
+            var token = nextSftpToken();
+
+            return new Promise(function (resolve, reject) {
+                var chunks = [];
+                var received = 0;
+                var total = 0;
+                var timer = null;
+                var done = false;
+
+                function cleanup() {
+                    done = true;
+                    if (timer) clearTimeout(timer);
+                    sftpStreams.delete(token);
+                }
+
+                function fail(message) {
+                    if (done) return;
+                    cleanup();
+                    reject(new Error(message || '下载失败。'));
+                }
+
+                function arm() {
+                    if (timer) clearTimeout(timer);
+                    timer = setTimeout(function () {
+                        fail('下载超时，请检查网络后重试。');
+                    }, 60000);
+                }
+
+                sftpStreams.set(token, {
+                    onChunk: function (msg) {
+                        if (done) return;
+                        arm();
+                        var bytes = base64ToBytes(msg.data);
+                        chunks.push(bytes);
+                        received += bytes.length;
+                        if (onProgress) {
+                            try { onProgress(received, total); } catch (e) { /* ignore */ }
+                        }
+                        sendJson({ type: 'sftp', id: sessionId, reqId: nextSftpId(), op: 'get-ack', token: token });
+                        if (msg.last) {
+                            cleanup();
+                            resolve({ path: path, bytes: concatBytes(chunks, received), size: received });
+                        }
+                    },
+                    onError: function (msg) {
+                        fail(msg && msg.message);
+                    }
+                });
+
+                arm();
+                sftpRequest({ op: 'get-start', token: token, path: path }, 30000).then(function (msg) {
+                    if (done) return;
+                    total = msg.size || 0;
+                    if (onProgress) {
+                        try { onProgress(0, total); } catch (e) { /* ignore */ }
+                    }
+                    if (!total) {
+                        cleanup();
+                        resolve({ path: path, bytes: new Uint8Array(0), size: 0 });
+                        return;
+                    }
+                    arm();
+                }).catch(function (err) {
+                    fail(err && err.message);
+                });
+            });
+        }
+
+        function sftpMkdir(path) {
+            return sftpRequest({ op: 'mkdir', path: path }, 20000).then(function (msg) {
+                return msg.path || path;
+            });
+        }
+
+        function sftpRename(from, to) {
+            return sftpRequest({ op: 'rename', path: from, target: to }, 20000).then(function (msg) {
+                return msg.path || to;
+            });
+        }
+
+        function sftpRemove(path) {
+            return sftpRequest({ op: 'delete', path: path }, 120000).then(function (msg) {
+                return msg.path || path;
+            });
+        }
+
         function clear() {
             term.clear();
         }
@@ -584,6 +912,7 @@
             intentionallyClosed = true;
             connected = false;
             clearConnectTimer();
+            settleSftp('SSH 会话已关闭。');
             if (cwdScanTimer) {
                 clearTimeout(cwdScanTimer);
                 cwdScanTimer = null;
@@ -630,6 +959,15 @@
             paste: paste,
             clear: clear,
             getCwd: function () { return cwd; },
+            sftpRealpath: sftpRealpath,
+            sftpList: sftpList,
+            sftpStat: sftpStat,
+            sftpRead: sftpRead,
+            sftpWrite: sftpWrite,
+            sftpDownload: sftpDownload,
+            sftpMkdir: sftpMkdir,
+            sftpRename: sftpRename,
+            sftpRemove: sftpRemove,
             writeNotice: writeNotice,
             dispose: dispose,
             isConnected: function () { return connected; }
