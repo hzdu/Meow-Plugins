@@ -108,7 +108,7 @@ const renderFinanceView = () => {
             else if (item.type === 'loan') {
                 // 借款从固定资产划入时不计入收支，外部借款计入收入
                 if (!item.fromDepositId) totalIncome += val;
-            } else if (item.type === 'deposit') { /* 存款不计入收支显示 */ }
+            } else if (item.type === 'deposit' || item.type === 'opening') { /* 存款/期初划入不计入收支 */ }
             else if (item.type === 'repay') totalExpense += val;
             else totalExpense += val;
             const li = document.createElement("li"); li.className = "fin-item";
@@ -124,10 +124,10 @@ const renderFinanceView = () => {
                 li.style.opacity = "1";
             });
 
-            const typeLabel = item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+            const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
             // 存款没写备注时标题就是「存款」，meta 行不再重复类型，只留账户标签
             const metaLabel = (item.type === 'deposit' && !item.note) ? '' : typeLabel;
-            const valClass = item.type === 'income' ? 'inc' : item.type === 'deposit' ? 'dep' : item.type === 'loan' ? 'loan' : item.type === 'repay' ? 'repay' : 'exp';
+            const valClass = item.type === 'opening' ? 'dep' : item.type === 'income' ? 'inc' : item.type === 'deposit' ? 'dep' : item.type === 'loan' ? 'loan' : item.type === 'repay' ? 'repay' : 'exp';
             const valSign = getFinAmountSign(item.type);
             const tagsHtml = item.tags ? item.tags.map(t => `<span class="fin-item-tag" style="background-color:${t.color}">${t.text}</span>`).join('') : '';
             const tagsRow = tagsHtml ? `<div class="fin-tags-row">${tagsHtml}</div>` : '';
@@ -152,6 +152,7 @@ const renderFinanceView = () => {
 };
 
 const enterFinEditMode = (index, item) => {
+    if (item.type === 'opening') { if (typeof showToast === 'function') showToast(meowI18n.t('month_begin_opening_edit_blocked')); return; }
     editingFinIndex = index; finType.value = item.type; finAmount.value = item.amount; finNote.value = item.note;
     refreshFinDepositOptions(item.fromDepositId || item.toDepositId || '');
     refreshFinRepayLoanOptions(item.repayLoanId || '');
@@ -436,11 +437,11 @@ const renderFinLinkCurrent = async () => {
     if (!finLinkCurrentItem) return;
     const { item, dateKey } = finLinkCurrentItem;
     const val = parseFloat(item.amount);
-    const typeLabel = item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+    const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
     finLinkCurrentNode.innerHTML = `
         <div class="fin-link-node-row">
             <span class="fin-link-node-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span>
-            <span class="fin-link-node-amount ${item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
+            <span class="fin-link-node-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
         </div>
         <div class="fin-link-node-meta">${typeLabel} · ${dateKey}</div>
     `;
@@ -511,7 +512,7 @@ const renderFinLinkList = async () => {
     const currentId = finLinkCurrentItem ? finLinkCurrentItem.item.id : '';
     finLinkSourceList.forEach((item, index) => {
         const val = parseFloat(item.amount);
-        const typeLabel = item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+        const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
         const linked = isLinked(currentId, item.id);
         const isSelf = finLinkCurrentItem && finLinkSourceDate === finLinkCurrentItem.dateKey && index === finLinkCurrentItem.index;
 
@@ -522,7 +523,7 @@ const renderFinLinkList = async () => {
         node.innerHTML = `
             <div class="fin-link-node-row">
                 <span class="fin-link-node-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span>
-                <span class="fin-link-node-amount ${item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
+                <span class="fin-link-node-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
             </div>
             <div class="fin-link-node-meta">${typeLabel}${linked ? ' · 已关联' : ''}</div>
         `;
@@ -854,7 +855,7 @@ const renderFinLinkGraph = async () => {
         el.setAttribute('data-id', node.id);
         el.innerHTML = `
             <div class="fin-link-graph-node-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</div>
-            <div class="fin-link-graph-node-amount ${item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</div>
+            <div class="fin-link-graph-node-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</div>
             <div class="fin-link-graph-node-date">${dateKey}</div>
             ${depth > 0 ? `<div class="fin-link-graph-node-depth">${depth}</div>` : ''}
             <div class="fin-link-graph-anchor anchor-top" data-anchor="top">+</div>
@@ -1302,7 +1303,7 @@ const openGraphLinkPanel = async (fromId, fromDateKey, item) => {
 
     // 显示源节点信息
     const val = parseFloat(item.amount);
-    const typeLabel = item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+    const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
     if (finLinkGraphPanelSource) {
         finLinkGraphPanelSource.innerHTML = `
             <div class="fin-link-graph-panel-source-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</div>
@@ -1367,7 +1368,7 @@ const renderGraphPanelList = async () => {
 
     list.forEach((item) => {
         const val = parseFloat(item.amount);
-        const typeLabel = item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+        const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
         const linked = isLinked(fromId, item.id);
         const isSelf = (item.id === fromId && finLinkGraphPanelDate === fromDateKey);
 
@@ -1376,7 +1377,7 @@ const renderGraphPanelList = async () => {
         el.innerHTML = `
             <div class="fin-link-graph-panel-item-row">
                 <span class="fin-link-graph-panel-item-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span>
-                <span class="fin-link-graph-panel-item-amount ${item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
+                <span class="fin-link-graph-panel-item-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
             </div>
             <div class="fin-link-graph-panel-item-meta">${typeLabel}${linked ? ' · 已关联' : ''}${isSelf ? ' · 当前节点' : ''}</div>
         `;

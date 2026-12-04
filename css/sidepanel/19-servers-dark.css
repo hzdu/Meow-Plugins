@@ -620,6 +620,31 @@ border-color: #16a34a;
     background: #fff;
 }
 
+/* === 新增提示词弹窗内的分类选择行 === */
+.prompt-view-cat-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.prompt-view-cat-row.hidden {
+    display: none;
+}
+
+.prompt-view-cat-label {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: #64748b;
+}
+
+#prompt-view-cat-select {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
 /* === 提示词卡片分类下拉框 === */
 .p-cat-select {
     font-size: 10px;
@@ -641,11 +666,29 @@ border-color: #16a34a;
     border-color: #6366f1;
 }
 
-#prompt-view-textarea {
+#prompt-view-fmt-bar {
+    margin-bottom: 8px;
+}
+
+/* 提示词编辑区：与原来的 textarea 视觉一致，但可承载加粗/字号/颜色内联样式 */
+#prompt-view-editor {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    padding: 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.6;
+    font-family: inherit;
+    outline: none;
+    box-sizing: border-box;
+    background: #f8fafc;
+    color: #1e293b;
     transition: border-color 0.2s;
 }
 
-#prompt-view-textarea:focus {
+#prompt-view-editor:focus {
     border-color: #6366f1;
     background: #fff;
 }
@@ -718,21 +761,26 @@ border-color: #16a34a;
     color: #94a3b8;
 }
 
-.dark #prompt-view-textarea,
-.theme-dark #prompt-view-textarea {
+.dark .prompt-view-cat-label,
+.theme-dark .prompt-view-cat-label {
+    color: #94a3b8;
+}
+
+.dark #prompt-view-editor,
+.theme-dark #prompt-view-editor {
     background: #0f172a;
     border-color: #334155;
     color: #e2e8f0;
 }
 
-.dark #prompt-view-textarea:focus,
-.theme-dark #prompt-view-textarea:focus {
+.dark #prompt-view-editor:focus,
+.theme-dark #prompt-view-editor:focus {
     border-color: #6366f1;
     background: #0f172a;
 }
 
-.dark #prompt-view-textarea::placeholder,
-.theme-dark #prompt-view-textarea::placeholder {
+.dark #prompt-view-editor:empty::before,
+.theme-dark #prompt-view-editor:empty::before {
     color: #475569;
 }
 

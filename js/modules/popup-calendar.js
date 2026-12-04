@@ -67,6 +67,129 @@ prevIcon.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagatio
 nextIcon.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); handleMonthNav(1); });
 todayBtn.addEventListener("click", () => { date = new Date(); currYear=date.getFullYear(); currMonth=date.getMonth(); selectedDateKey=`${currYear}-${currMonth+1}-${date.getDate()}`; renderApp(); });
 
+// === 月初余额来源：自动继承上月期末 / 手动指定 ===
+// 存储约定：
+//   fin_bal_YYYY-M       手动指定的月初余额（仅 manual 时生效）
+//   fin_bal_mode_YYYY-M  'auto' | 'manual'；无 mode 时有 fin_bal_ 值视为 manual，否则 auto
+const _financeMonthIdx = (y, m) => y * 12 + (m - 1);
+
+const _getBalanceMode = (allData, y, m) => {
+    const mode = allData[`fin_bal_mode_${y}-${m}`];
+    if (mode === 'auto' || mode === 'manual') return mode;
+    return Object.prototype.hasOwnProperty.call(allData, `fin_bal_${y}-${m}`) ? 'manual' : 'auto';
+};
+
+// 某月收支净额（存款、期初划入、从存款划入的借款属于内部划转，不计入）
+const _getMonthNet = (allData, y, m) => {
+    let net = 0;
+    const prefix = `fin_${y}-${m}-`;
+    Object.keys(allData).forEach(key => {
+        if (!key.startsWith(prefix)) return;
+        const records = allData[key];
+        if (!Array.isArray(records)) return;
+        records.forEach(item => {
+            if (!item) return;
+            const val = parseFloat(item.amount) || 0;
+            if (item.type === 'loan') {
+                if (!item.fromDepositId) net += val;
+            } else if (item.type === 'income') {
+                net += val;
+            } else if (item.type === 'deposit' || item.type === 'opening') {
+                /* 存款、期初划入不计入收支 */
+            } else {
+                net -= val;
+            }
+        });
+    });
+    return net;
+};
+
+// 期初划入记录（type=opening）：计入月初余额，不计入收支，删除记录即退回存款
+const _getOpeningTransferInfo = (allData, y, m) => {
+    const monthKey = `${y}-${m}`;
+    const prefix = `fin_${monthKey}-`;
+    let total = 0, record = null, storageKey = null;
+    Object.keys(allData).forEach(key => {
+        if (!key.startsWith(prefix)) return;
+        const records = allData[key];
+        if (!Array.isArray(records)) return;
+        records.forEach(item => {
+            if (!item || item.type !== 'opening') return;
+            if (item.balanceMonth && item.balanceMonth !== monthKey) return;
+            total += parseFloat(item.amount) || 0;
+            if (!record) { record = item; storageKey = key; }
+        });
+    });
+    return { total: Math.round(total * 100) / 100, record: record, storageKey: storageKey };
+};
+
+// 划入记录落在今天；编辑历史月份时落在该月 1 号
+const _getOpeningRecordStorageKey = (y, m) => {
+    const now = new Date();
+    if (now.getFullYear() === y && now.getMonth() + 1 === m) return `fin_${y}-${m}-${now.getDate()}`;
+    return `fin_${y}-${m}-1`;
+};
+
+// 最早有财务数据的月份，用作回溯下界，避免无数据时无限递归
+const _getEarliestFinanceMonthIdx = (allData) => {
+    let min = Infinity;
+    Object.keys(allData).forEach(key => {
+        const matched = /^fin_(\d{4})-(\d{1,2})-\d{1,2}$/.exec(key) || /^fin_bal(?:_mode)?_(\d{4})-(\d{1,2})$/.exec(key);
+        if (!matched) return;
+        const idx = _financeMonthIdx(parseInt(matched[1], 10), parseInt(matched[2], 10));
+        if (idx < min) min = idx;
+    });
+    return min;
+};
+
+const _resolveBeginBalance = (allData, y, m, memo, floor) => {
+    const idx = _financeMonthIdx(y, m);
+    if (memo.has(idx)) return memo.get(idx);
+    if (!isFinite(floor) || idx < floor) return 0;
+
+    let value;
+    if (_getBalanceMode(allData, y, m) === 'manual') {
+        value = parseFloat(allData[`fin_bal_${y}-${m}`]) || 0;
+    } else {
+        const py = m === 1 ? y - 1 : y;
+        const pm = m === 1 ? 12 : m - 1;
+        const netKey = `n${_financeMonthIdx(py, pm)}`;
+        let prevNet = memo.get(netKey);
+        if (prevNet === undefined) {
+            prevNet = _getMonthNet(allData, py, pm);
+            memo.set(netKey, prevNet);
+        }
+        value = _resolveBeginBalance(allData, py, pm, memo, floor) + prevNet;
+    }
+    // 期初划入记录累加到月初余额（删除记录后自然回落）
+    value = Math.round((value + _getOpeningTransferInfo(allData, y, m).total) * 100) / 100;
+    memo.set(idx, value);
+    return value;
+};
+
+const getMonthBeginInfo = (allData, y, m) => {
+    const floor = _getEarliestFinanceMonthIdx(allData);
+    return {
+        mode: _getBalanceMode(allData, y, m),
+        value: _resolveBeginBalance(allData, y, m, new Map(), floor)
+    };
+};
+
+let _beginSourceMode = 'auto';
+const updateBeginSourceUI = (mode) => {
+    _beginSourceMode = mode;
+    const badge = document.getElementById('month-begin-badge');
+    const srcBtn = document.getElementById('begin-src-btn');
+    const editBtn = document.getElementById('edit-begin-btn');
+    if (!badge || !srcBtn) return;
+    const isAuto = mode === 'auto';
+    badge.classList.toggle('hidden', !isAuto);
+    srcBtn.classList.toggle('hidden', isAuto);
+    badge.title = meowI18n.t('month_begin_auto_tip');
+    srcBtn.title = meowI18n.t('month_begin_manual_tip');
+    if (editBtn) editBtn.title = meowI18n.t(isAuto ? 'month_begin_edit_auto_tip' : 'month_begin_edit_manual_tip');
+};
+
 const renderCalendar = async () => {
     hideCalendarTooltip(); // 隐藏可能残留的 Tooltip
     const allData = await new Promise(r => chrome.storage.sync.get(null, items => r(items || {})));
@@ -79,8 +202,8 @@ const renderCalendar = async () => {
     
     let monthTotalIncome = 0;
     let monthTotalExpense = 0;
-    const balanceKey = `fin_bal_${currYear}-${currMonth + 1}`;
-    let beginBalance = parseFloat(allData[balanceKey]) || 0;
+    const beginInfo = getMonthBeginInfo(allData, currYear, currMonth + 1);
+    const beginBalance = beginInfo.value;
 
     for (let i = firstDayofMonth; i > 0; i--) liTag += `<div class="inactive">${lastDateofLastMonth - i + 1}</div>`;
 
@@ -106,7 +229,7 @@ const renderCalendar = async () => {
                     // 借款从固定资产划入时不计入收支（内部划转），外部借款计入收入
                     if (!item.fromDepositId) { dayInc += val; monthTotalIncome += val; }
                 } else if (item.type === 'income') { dayInc += val; monthTotalIncome += val; } 
-                else if (item.type === 'deposit') { /* 存款不计入收支 */ }
+                else if (item.type === 'deposit' || item.type === 'opening') { /* 存款/期初划入不计入收支 */ }
                 else { dayExp += val; monthTotalExpense += val; }
             });
             let finClass = "";
@@ -167,6 +290,7 @@ const renderCalendar = async () => {
     document.getElementById('month-total-balance').innerText = monthBalance.toFixed(2);
     let endBalance = beginBalance + monthBalance;
     monthEndVal.innerText = endBalance.toFixed(2);
+    updateBeginSourceUI(beginInfo.mode);
     addClickEventToDays();
 };
 
@@ -206,6 +330,12 @@ const addClickEventToDays = () => {
                 const srcList = Array.isArray(srcData) ? srcData : [];
                 if (srcIndex < 0 || srcIndex >= srcList.length) return;
                 const [movedItem] = srcList.splice(srcIndex, 1);
+
+                // 期初划入记录跟着落到新月份，保证它计入的是所在月份的月初余额
+                if (movedItem && movedItem.type === 'opening') {
+                    const [ty, tm] = targetDateKey.split('-');
+                    movedItem.balanceMonth = `${ty}-${parseInt(tm, 10)}`;
+                }
                 
                 // 移动账本项时，同步更新关联中的 dateKey
                 if (movedItem && movedItem.id) {
@@ -333,7 +463,7 @@ const buildTooltipContent = (tipType, dateKey) => {
         finList.forEach(item => {
             const val = parseFloat(item.amount) || 0;
             if (item.type === 'income') totalInc += val;
-            else if (item.type === 'deposit') { /* 存款不计入收支 */ }
+            else if (item.type === 'deposit' || item.type === 'opening') { /* 存款/期初划入不计入收支 */ }
             else totalExp += val;
         });
         let dayBalance = totalInc - totalExp;
@@ -345,7 +475,7 @@ const buildTooltipContent = (tipType, dateKey) => {
             finList.forEach(item => {
                 const val = parseFloat(item.amount) || 0;
                 const isInc = item.type === 'income';
-                const isDep = item.type === 'deposit';
+                const isDep = item.type === 'deposit' || item.type === 'opening';
                 const valClass = isInc ? 'inc' : isDep ? 'dep' : 'exp';
                 html += `<div class="ct-item">`;
                 html += `<span class="ct-text">${escapeHtml(getFinItemTitle(item, '无备注'))}</span>`;
@@ -464,17 +594,163 @@ const hideCalendarTooltip = () => {
 };
 
 editBeginBtn.addEventListener("click", async () => {
-    const currentVal = document.getElementById("month-begin-val").innerText;
-    const input = prompt(meowI18n.t('set_balance_prompt'), currentVal);
-    if (input !== null) {
-        const numVal = parseFloat(input);
-        if (!isNaN(numVal)) {
-            let data = {}; data[`fin_bal_${currYear}-${currMonth + 1}`] = numVal;
-            await new Promise(resolve => chrome.storage.sync.set(data, resolve));
-            renderCalendar();
+    const isAuto = _beginSourceMode === 'auto';
+    const monthKey = `${currYear}-${currMonth + 1}`;
+    const balanceKey = `fin_bal_${monthKey}`;
+    const legacySrcKey = `fin_bal_src_${monthKey}`;
+    const allData = await new Promise(r => chrome.storage.sync.get(null, items => r(items || {})));
+    const legacySrc = (allData[legacySrcKey] && typeof allData[legacySrcKey] === 'object') ? allData[legacySrcKey] : null;
+    const openingInfo = _getOpeningTransferInfo(allData, currYear, currMonth + 1);
+    const existingRecord = openingInfo.record;
+    const existingTransfer = existingRecord
+        ? (parseFloat(existingRecord.amount) || 0)
+        : (legacySrc ? (parseFloat(legacySrc.amount) || 0) : 0);
+    const existingDepositId = existingRecord
+        ? (existingRecord.fromDepositId || '')
+        : (legacySrc ? (legacySrc.depositId || '') : '');
+    const currentTotal = parseFloat(document.getElementById("month-begin-val").innerText) || 0;
+    // 输入框里填的是「原有月初余额」，已划入的部分不重复计入
+    const baseVal = Math.round((currentTotal - existingTransfer) * 100) / 100;
+
+    // 固定资产中的存款账户可作为月初余额的来源
+    const deposits = typeof getDepositAssets === 'function' ? getDepositAssets() : [];
+    const fields = [{ type: 'text', name: 'amount', label: meowI18n.t('month_begin_amount_label'), placeholder: '0.00', defaultValue: baseVal.toFixed(2) }];
+    if (deposits.length > 0) {
+        const depositOptions = [{ value: '', label: meowI18n.t('fin_from_deposit_none') }].concat(deposits.map(a => ({
+            value: a.id,
+            label: `${a.name} · ${typeof formatDepositBalance === 'function' ? formatDepositBalance(a.amount) : (parseFloat(a.amount) || 0).toFixed(2)}`
+        })));
+        fields.push({
+            type: 'select',
+            name: 'depositId',
+            label: meowI18n.t('month_begin_from_deposit'),
+            options: depositOptions,
+            defaultValue: existingDepositId,
+            hint: meowI18n.t('month_begin_deposit_hint')
+        });
+        fields.push({
+            type: 'text',
+            name: 'transferAmount',
+            label: meowI18n.t('month_begin_deposit_amount'),
+            placeholder: '0.00',
+            defaultValue: existingTransfer ? existingTransfer.toFixed(2) : '',
+            hint: (values) => {
+                const base = parseFloat(values.amount);
+                if (!isFinite(base)) return '';
+                const add = values.depositId ? (parseFloat(values.transferAmount) || 0) : 0;
+                const total = Math.round((base + add) * 100) / 100;
+                return meowI18n.t('month_begin_total_hint', { total: total.toFixed(2) });
+            }
+        });
+    }
+
+    const result = await showFormDialog({
+        title: meowI18n.t(isAuto ? 'month_begin_switch_manual' : 'month_begin_set_title'),
+        fields: fields,
+        confirmText: meowI18n.t('dialog_confirm'),
+        cancelText: meowI18n.t('dialog_cancel')
+    });
+    if (result === null) return;
+
+    const newBase = parseFloat(result.amount);
+    if (isNaN(newBase)) return;
+
+    const depositId = result.depositId || '';
+    const transferAmount = depositId ? (parseFloat(result.transferAmount) || 0) : 0;
+    let pickedAsset = null;
+
+    if (depositId) {
+        if (!(transferAmount > 0)) {
+            if (typeof showToast === 'function') showToast(meowI18n.t('month_begin_deposit_invalid'));
+            return;
+        }
+        pickedAsset = typeof getDepositAssetById === 'function' ? getDepositAssetById(depositId) : null;
+        if (!pickedAsset) {
+            if (typeof showToast === 'function') showToast(meowI18n.t('fin_msg_deposit_missing'));
+            return;
+        }
+        // 同一账户再次编辑时，上次划出的额度先算回可用余额再校验
+        const refundable = (existingDepositId && existingDepositId === depositId) ? existingTransfer : 0;
+        const available = Math.round(((parseFloat(pickedAsset.amount) || 0) + refundable) * 100) / 100;
+        if (transferAmount > available) {
+            if (typeof showToast === 'function') showToast(`${meowI18n.t('fin_msg_deposit_insufficient')} · ${typeof formatDepositBalance === 'function' ? formatDepositBalance(available) : available}`);
+            return;
         }
     }
+
+    // 退回旧划入金额（账本记录或旧版来源记录）
+    if (existingRecord && existingRecord.fromDepositId && typeof adjustDepositAmount === 'function') {
+        adjustDepositAmount(existingRecord.fromDepositId, parseFloat(existingRecord.depositDeducted) || existingTransfer || 0);
+    } else if (!existingRecord && legacySrc && legacySrc.depositId && typeof adjustDepositAmount === 'function') {
+        adjustDepositAmount(legacySrc.depositId, parseFloat(legacySrc.amount) || 0);
+    }
+
+    // 划入记录写入当天账本（编辑历史月份时写在 1 号），删除记录即可退回存款
+    const recordStorageKey = (existingRecord && openingInfo.storageKey)
+        ? openingInfo.storageKey
+        : _getOpeningRecordStorageKey(currYear, currMonth + 1);
+    const existingList = Array.isArray(allData[recordStorageKey]) ? allData[recordStorageKey] : [];
+    let list = existingList.filter(item => !(existingRecord && item === existingRecord));
+
+    if (transferAmount > 0) {
+        list = list.concat([{
+            id: (existingRecord && existingRecord.id) || (typeof genFinId === 'function' ? genFinId() : 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)),
+            type: 'opening',
+            amount: transferAmount,
+            note: meowI18n.t('month_begin_opening_note', { name: pickedAsset.name }),
+            fromDepositId: depositId,
+            fromDepositName: pickedAsset.name,
+            depositDeducted: transferAmount,
+            balanceMonth: monthKey
+        }]);
+    }
+
+    const data = {};
+    data[balanceKey] = newBase;
+    data[`fin_bal_mode_${monthKey}`] = 'manual';
+    if (list.length > 0) data[recordStorageKey] = list;
+    await new Promise(resolve => chrome.storage.sync.set(data, resolve));
+    if (list.length === 0) await new Promise(resolve => chrome.storage.sync.remove(recordStorageKey, resolve));
+
+    if (legacySrc) chrome.storage.sync.remove(legacySrcKey);
+    if (transferAmount > 0 && typeof adjustDepositAmount === 'function') adjustDepositAmount(depositId, -transferAmount);
+
+    renderCalendar();
+    if (typeof loadAndRenderFinanceList === 'function') loadAndRenderFinanceList(selectedDateKey);
+    if (typeof showToast === 'function') {
+        showToast(transferAmount > 0
+            ? meowI18n.t('month_begin_from_deposit_done', { name: pickedAsset.name, amount: (typeof formatDepositBalance === 'function' ? formatDepositBalance(transferAmount) : transferAmount.toFixed(2)) })
+            : meowI18n.t('month_begin_manual_done'));
+    }
 });
+
+// 手动模式下可一键恢复继承上月期末（划入记录保留，删除记录才会退回存款）
+const beginSrcBtn = document.getElementById('begin-src-btn');
+if (beginSrcBtn) {
+    beginSrcBtn.addEventListener('click', async () => {
+        const monthKey = `${currYear}-${currMonth + 1}`;
+        const ok = await showConfirmDialog({
+            title: meowI18n.t('month_begin_restore_title'),
+            message: meowI18n.t('month_begin_restore_msg'),
+            type: 'info',
+            confirmText: meowI18n.t('month_begin_restore_confirm'),
+            cancelText: meowI18n.t('dialog_cancel')
+        });
+        if (!ok) return;
+
+        await new Promise(resolve => chrome.storage.sync.set({ [`fin_bal_mode_${monthKey}`]: 'auto' }, resolve));
+        chrome.storage.sync.remove(`fin_bal_src_${monthKey}`);
+        renderCalendar();
+        if (typeof showToast === 'function') showToast(meowI18n.t('month_begin_restore_done'));
+    });
+}
+
+// 切换语言后刷新按钮提示文案
+if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'sync' && changes.meow_locale) updateBeginSourceUI(_beginSourceMode);
+    });
+}
 
 // === 待办事项 ===
 const loadAndRenderTaskList = async (dateKey) => {

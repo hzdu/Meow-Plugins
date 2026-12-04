@@ -23,6 +23,9 @@ function isSafeHtmlUrl(value) {
 function getFinItemTitle(item, fallback) {
     if (!item) return fallback || '';
     if (item.note) return item.note;
+    if (item.type === 'opening') {
+        return (typeof meowI18n !== 'undefined' && meowI18n.t('opening')) || '期初划入';
+    }
     if (item.type === 'deposit') {
         return (typeof meowI18n !== 'undefined' && meowI18n.t('deposit')) || '存款';
     }

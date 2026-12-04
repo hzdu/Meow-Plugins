@@ -121,7 +121,7 @@ const openDateDetail = async (dateKey) => {
         finItems.forEach(item => {
             const val = parseFloat(item.amount) || 0;
             const isInc = item.type === 'income';
-            const isDep = item.type === 'deposit';
+            const isDep = item.type === 'deposit' || item.type === 'opening';
             const valClass = isInc ? 'income' : isDep ? 'deposit' : 'expense';
             const div = document.createElement('div');
             div.className = 'date-detail-item';
@@ -795,8 +795,8 @@ const initChartData = async () => {
                 } else if (item.type === 'loan') {
                     if (!item.fromDepositId) { dailyIncome[i - 1] += val; totalIncome += val; }
                     /* 借款从固定资产划入不计入收支 */
-                } else if (item.type === 'deposit') {
-                    /* 存款不计入收支 */
+                } else if (item.type === 'deposit' || item.type === 'opening') {
+                    /* 存款、期初划入不计入收支 */
                 } else {
                     dailyExpense[i - 1] += val;
                     totalExpense += val;
@@ -833,9 +833,9 @@ const showDetailPanel = async (dayIndex) => {
         finList.forEach(item => {
             const val = parseFloat(item.amount).toFixed(2);
             const isInc = item.type === 'income';
-            const isDep = item.type === 'deposit';
+            const isDep = item.type === 'deposit' || item.type === 'opening';
             const valClass = isInc ? 'inc' : isDep ? 'dep' : 'exp';
-            const typeLabel = isInc ? '收入' : isDep ? '存款' : '支出';
+            const typeLabel = isInc ? '收入' : item.type === 'opening' ? '期初划入' : isDep ? '存款' : '支出';
             
             const div = document.createElement('div');
             div.className = 'detail-item';

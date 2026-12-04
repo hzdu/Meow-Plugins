@@ -85,11 +85,17 @@
                 <button id="open-full-cat-btn" class="icon-btn" style="border:none; background:transparent; flex-shrink:0; cursor:pointer;" title="所有分类">
                     <span class="mi fa-regular fa-ellipsis-vertical"></span>
                 </button>
+                <button id="prompt-add-btn" class="icon-btn" style="border:none; background:transparent; flex-shrink:0; cursor:pointer;" title="添加提示词" data-i18n-title="lbl_add_new_prompt">
+                    <span class="mi fa-regular fa-plus"></span>
+                </button>
             </div>
             
             <div class="scratchpad-tools hidden" id="sp-tools">
                 <span class="tool-info" data-i18n="sp_tool_hint_scratch">临时剪贴历史 (支持图文)</span>
-                <button id="sp-clear-all" class="icon-only-btn" data-i18n-title="btn_clear_all" title="清空全部" aria-label="清空全部"><i class="fa-regular fa-trash-can"></i></button>
+                <span class="scratchpad-tool-actions">
+                    <button id="scratch-open-add-btn" class="icon-only-btn" data-i18n-title="lbl_add_new_scratch" title="添加新内容 (支持图片)" aria-label="添加新内容"><i class="fa-regular fa-plus"></i></button>
+                    <button id="sp-clear-all" class="icon-only-btn" data-i18n-title="btn_clear_all" title="清空全部" aria-label="清空全部"><i class="fa-regular fa-trash-can"></i></button>
+                </span>
             </div>
 
             <div class="scratchpad-tools hidden" id="rl-tools">
@@ -1195,6 +1201,9 @@
                     <div class="ctrl-btn" id="fa-add-btn" title="添加密钥">
                         <i class="fa-regular fa-plus" style="font-size:10px;"></i>
                     </div>
+                    <div class="ctrl-btn" id="fa-scan-btn" data-i18n-title="2fa_scan_title" title="扫描当前网页二维码">
+                        <i class="fa-solid fa-qrcode" style="font-size:10px;"></i>
+                    </div>
                     <div style="display:flex;gap:4px">
                         <div class="ctrl-btn" id="fa-export-btn" title="导出备份密钥">
                             <i class="fa-regular fa-arrow-up-from-bracket" style="font-size:10px;"></i>
@@ -1369,23 +1378,6 @@
         </div>
 
         <div class="bottom-section">
-            <div id="input-group-prompts" class="input-area hidden">
-                <div class="prompt-collapse-header" id="prompt-collapse-header"><span class="header-label" data-i18n="lbl_add_new_prompt">添加新提示词</span><span class="mi toggle-icon fa-regular fa-chevron-down"></span></div>
-                <div class="prompt-collapse-body" id="prompt-collapse-body">
-                    <div class="row"><div class="select-wrapper"><select id="sp-category" class="category-select"></select></div><input type="text" id="sp-title" class="title-input" data-i18n-ph="ph_title" placeholder="标题"></div>
-                    <textarea id="sp-content" class="content-input" data-i18n-ph="ph_prompt_content" placeholder="输入提示词..."></textarea>
-                    <div class="btn-row"><button id="sp-cancel-btn" class="cancel-btn hidden" data-i18n="action_cancel">取消</button><button id="sp-add-btn" class="add-btn" data-i18n="action_add_prompt">保存提示词</button></div>
-                </div>
-            </div>
-            
-            <div id="input-group-scratchpad" class="input-area hidden">
-                <div class="scratch-collapse-header" id="scratch-collapse-header"><span class="header-label" data-i18n="lbl_add_new_scratch">添加新内容 (支持图片)</span><span class="mi toggle-icon fa-regular fa-chevron-down"></span></div>
-                <div class="scratch-collapse-body" id="scratch-collapse-body">
-                    <div id="scratch-input" class="content-input short rich-input" contenteditable="true" data-i18n-ph="ph_scratch_content" placeholder="在此粘贴文本或截图 (Ctrl+V)..."></div>
-                    <button id="scratch-add-btn" class="add-btn secondary"><span class="mi fa-regular fa-plus" style="font-size:16px; margin-right:4px;"></span> <span data-i18n="action_add_scratch">添加到暂存板</span></button>
-                </div>
-            </div>
-            
             <div id="input-group-gallery" class="input-area hidden">
                 <div id="gallery-drop-zone" class="drop-zone"><span class="mi fa-regular fa-cloud-arrow-up"></span><span data-i18n="sp_empty_gallery">粘贴 (Ctrl+V) 或拖入图片</span></div>
             </div>
@@ -1415,8 +1407,31 @@
                 <input type="text" id="prompt-view-title-input" class="prompt-view-title-input" placeholder="标题...">
                 <span class="mi close-modal fa-regular fa-xmark" id="close-prompt-view-modal"></span>
             </div>
+            <div id="prompt-view-cat-row" class="prompt-view-cat-row hidden">
+                <span class="prompt-view-cat-label" data-i18n="lbl_category_select">选择分类</span>
+                <select id="prompt-view-cat-select" class="p-cat-select prompt-view-cat-select"></select>
+            </div>
             <div style="flex: 1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 10px;">
-                <textarea id="prompt-view-textarea" style="flex: 1; width: 100%; resize: none; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; font-size: 13px; line-height: 1.6; font-family: inherit; outline: none; box-sizing: border-box; background: #f8fafc; color: #1e293b;" placeholder="提示词内容..."></textarea>
+                <div id="prompt-view-fmt-bar" class="scratch-fmt-bar">
+                    <button type="button" class="scratch-fmt-btn" data-fmt="bold" title="加粗" aria-label="加粗" data-i18n-title="scratch_fmt_bold">
+                        <span class="mi fa-solid fa-bold" style="font-size:13px;"></span>
+                    </button>
+                    <span class="scratch-fmt-sep"></span>
+                    <select class="scratch-fmt-size" data-fmt="size" title="字号" aria-label="字号" data-i18n-title="scratch_fmt_size">
+                        <option value="" data-i18n="scratch_fmt_size_label">字号</option>
+                        <option value="12">12</option>
+                        <option value="14">14</option>
+                        <option value="16">16</option>
+                        <option value="18">18</option>
+                        <option value="22">22</option>
+                        <option value="28">28</option>
+                    </select>
+                    <button type="button" class="scratch-fmt-btn scratch-fmt-color" data-fmt="color" title="文字颜色" aria-label="文字颜色" data-i18n-title="scratch_fmt_color">
+                        <span class="scratch-fmt-color-glyph">A</span>
+                        <span class="scratch-fmt-color-bar"></span>
+                    </button>
+                </div>
+                <div id="prompt-view-editor" class="rich-input prompt-view-editor" contenteditable="true" role="textbox" aria-multiline="true" spellcheck="false" data-i18n-ph="ph_prompt_content" placeholder="输入提示词..."></div>
             </div>
             <div class="modal-footer" style="display: flex; gap: 6px; flex-wrap: nowrap;">
                 <button id="prompt-view-selectall-btn" class="prompt-view-btn"><span class="mi fa-regular fa-square-check" style="font-size: 13px; vertical-align: middle; margin-right: 2px;"></span><span data-i18n="action_select_all">全选</span></button>
@@ -1470,7 +1485,7 @@
     <div id="gallery-lightbox" class="lightbox hidden"><div class="lightbox-content"><img id="lb-image" src="" alt="Full size"><div class="lb-actions"><button id="lb-copy-btn" class="lb-btn" data-i18n-title="action_copy" title="复制图片"><span class="mi fa-regular fa-copy"></span></button><button id="lb-base64-btn" class="lb-btn" title="复制 Base64"><span class="mi fa-regular fa-brackets-curly"></span></button><button id="lb-open-btn" class="lb-btn" data-i18n-title="action_open" title="新标签页打开"><span class="mi fa-regular fa-arrow-up-right-from-square"></span></button><button id="lb-download-btn" class="lb-btn" data-i18n-title="action_download" title="下载原图"><span class="mi fa-regular fa-download"></span></button><button id="lb-delete-btn" class="lb-btn delete" data-i18n-title="action_delete" title="删除图片"><span class="mi fa-regular fa-trash-can"></span></button><button id="lb-close-btn" class="lb-btn" title="关闭"><span class="mi fa-regular fa-xmark"></span></button></div></div></div>
     <div id="toast" class="toast hidden" data-i18n="msg_copied">已复制到剪贴板</div>
     
-<div id="scratch-edit-modal" class="modal hidden"><div class="modal-content" style="width: 92%; height: 92vh; display: flex; flex-direction: column;"><div class="modal-header"><h3 data-i18n="lbl_edit_content">编辑内容</h3><span class="mi close-modal fa-regular fa-xmark" id="close-scratch-modal"></span></div>
+<div id="scratch-edit-modal" class="modal hidden"><div class="modal-content" style="width: 92%; height: 92vh; display: flex; flex-direction: column;"><div class="modal-header"><h3 id="scratch-modal-title" data-i18n="lbl_edit_content">编辑内容</h3><span class="mi close-modal fa-regular fa-xmark" id="close-scratch-modal"></span></div>
 <div id="scratch-modal-input" class="rich-input" contenteditable="true" data-i18n-ph="ph_scratch_content" placeholder="在此粘贴文本或截图 (Ctrl+V)..." style="flex: 1; padding: 10px; border: 1px solid #e2e8f0; border-radius: 6px; overflow-y: auto; outline: none; font-family: inherit; font-size: 13px; line-height: 1.5; margin-bottom: 10px; background: #fff;"></div>
 <div class="modal-footer" style="display: flex; gap: 6px; flex-wrap: nowrap;"><button id="scratch-modal-selectall" class="prompt-view-btn"><span class="mi fa-regular fa-square-check" style="font-size: 13px; vertical-align: middle; margin-right: 2px;"></span><span data-i18n="action_select_all">全选</span></button><button id="scratch-modal-copy" class="prompt-view-btn"><span class="mi fa-regular fa-copy" style="font-size: 13px; vertical-align: middle; margin-right: 2px;"></span><span data-i18n="action_copy">复制</span></button><div style="flex: 1;"></div><button id="scratch-modal-cancel" class="prompt-view-btn prompt-view-btn-cancel" data-i18n="action_cancel">取消</button><button id="scratch-modal-save" class="prompt-view-btn prompt-view-btn-save" data-i18n="action_save">保存</button></div></div></div>
 
@@ -1488,6 +1503,7 @@
     <script defer src="js/modules/sp-tools.js"></script>
     <script defer src="js/modules/sp-servers.js"></script>
     <script defer src="js/modules/sp-regcode.js"></script>
+    <script defer src="js/vendor/jsQR.js"></script>
     <script defer src="js/modules/sp-2fa.js"></script>
     <script defer src="js/modules/sp-ai-provider.js"></script>
     <script defer src="js/modules/sp-ai-collection.js"></script>

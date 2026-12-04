@@ -60,7 +60,7 @@ A feature-rich Chrome extension integrating calendar & to-dos, financial bookkee
 ### 🔐 Security & Data
 | Feature | Description |
 |---------|-------------|
-| **2FA Verification Codes** | Two-step verification code management, 30-second countdown animation, secret import/export backup |
+| **2FA Verification Codes** | Two-step verification code management, 30-second countdown animation, scan a QR code from the current page to add, secret import/export backup |
 | **WebDAV Cloud Backup** | Manual/auto backup of all data to WebDAV, supports cloud restore |
 | **Data Management** | Full backup export/restore, financial data export to CSV, data cleanup |
 

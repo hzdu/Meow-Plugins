@@ -1,0 +1,257 @@
+/* === 富文本快捷工具条（暂存板 / AI 提示词共用，字号 / 颜色 / 加粗 / 插入图片） ===
+   暂存板的工具条由 js/modules/sp-scratchpad.js 动态创建并插在输入框正上方；
+   AI 提示词弹窗的工具条写在 sidepanel.html 里，复用同一套样式。
+   这里只管样式，交互逻辑在 js/modules/sp-scratchpad.js 的 setupRichToolbar 里。 */
+
+.scratch-fmt-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    padding: 4px 6px;
+    margin-bottom: 6px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+}
+
+.scratch-fmt-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #64748b;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.scratch-fmt-btn:hover {
+    background: #e2e8f0;
+    color: #4f46e5;
+}
+
+/* 加粗按下态：用 queryCommandState('bold') 同步 */
+.scratch-fmt-btn.active {
+    background: #e0e7ff;
+    color: #4f46e5;
+}
+
+.scratch-fmt-sep {
+    width: 1px;
+    height: 14px;
+    margin: 0 2px;
+    background: #e2e8f0;
+}
+
+.scratch-fmt-size {
+    height: 24px;
+    max-width: 68px;
+    padding: 0 2px;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+    background: #fff;
+    color: #475569;
+    font-family: inherit;
+    font-size: 11px;
+    outline: none;
+    cursor: pointer;
+}
+
+.scratch-fmt-size:focus {
+    border-color: #6366f1;
+}
+
+/* 颜色按钮：字面 A + 底部当前颜色条，点一下弹出取色面板 */
+.scratch-fmt-color {
+    padding-bottom: 4px;
+}
+
+.scratch-fmt-color-glyph {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.scratch-fmt-color-bar {
+    position: absolute;
+    left: 5px;
+    right: 5px;
+    bottom: 3px;
+    height: 3px;
+    border-radius: 2px;
+    background: #ef4444;
+}
+
+/* === 取色面板：选色 → 确定 才应用 ===
+   fixed 定位：底部输入区的折叠容器是 overflow: hidden，absolute 会被裁掉 */
+.scratch-fmt-pop {
+    position: fixed;
+    z-index: 400;
+    display: none;
+    width: 176px;
+    padding: 8px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+}
+
+.scratch-fmt-pop.open {
+    display: block;
+}
+
+.scratch-fmt-swatches {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+}
+
+.scratch-fmt-swatch {
+    width: 100%;
+    height: 16px;
+    padding: 0;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.scratch-fmt-swatch.selected {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.45);
+}
+
+.scratch-fmt-custom {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    color: #475569;
+    font-size: 11px;
+}
+
+.scratch-fmt-custom-label {
+    flex: 1;
+}
+
+.scratch-fmt-custom-input {
+    width: 30px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+    background: #fff;
+    cursor: pointer;
+}
+
+.scratch-fmt-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.scratch-fmt-cancel,
+.scratch-fmt-ok {
+    height: 24px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.scratch-fmt-cancel {
+    background: #e2e8f0;
+    color: #475569;
+}
+
+.scratch-fmt-cancel:hover {
+    background: #cbd5e1;
+}
+
+.scratch-fmt-ok {
+    background: #6366f1;
+    color: #fff;
+    font-weight: 500;
+}
+
+.scratch-fmt-ok:hover {
+    background: #4f46e5;
+}
+
+/* 上传图片用的隐藏 file input */
+.scratch-fmt-file {
+    display: none;
+}
+
+/* === 深色主题 === */
+.dark .scratch-fmt-bar,
+.theme-dark .scratch-fmt-bar {
+    background: #1e293b;
+    border-color: #334155;
+}
+
+.dark .scratch-fmt-btn,
+.theme-dark .scratch-fmt-btn {
+    color: #94a3b8;
+}
+
+.dark .scratch-fmt-btn:hover,
+.theme-dark .scratch-fmt-btn:hover {
+    background: #334155;
+    color: #c7d2fe;
+}
+
+.dark .scratch-fmt-btn.active,
+.theme-dark .scratch-fmt-btn.active {
+    background: #3730a3;
+    color: #e0e7ff;
+}
+
+.dark .scratch-fmt-sep,
+.theme-dark .scratch-fmt-sep {
+    background: #334155;
+}
+
+.dark .scratch-fmt-size,
+.theme-dark .scratch-fmt-size {
+    background: #0f172a;
+    border-color: #334155;
+    color: #cbd5e1;
+}
+
+.dark .scratch-fmt-pop,
+.theme-dark .scratch-fmt-pop {
+    background: #1e293b;
+    border-color: #334155;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+.dark .scratch-fmt-custom,
+.theme-dark .scratch-fmt-custom {
+    color: #cbd5e1;
+}
+
+.dark .scratch-fmt-custom-input,
+.theme-dark .scratch-fmt-custom-input {
+    background: #0f172a;
+    border-color: #334155;
+}
+
+.dark .scratch-fmt-cancel,
+.theme-dark .scratch-fmt-cancel {
+    background: #334155;
+    color: #cbd5e1;
+}

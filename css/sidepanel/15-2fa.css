@@ -118,14 +118,6 @@
     color: #ef4444;
 }
 
-.fa-card-key {
-    font-size: 10px;
-    color: #94a3b8;
-    font-family: monospace;
-    word-break: break-all;
-    user-select: all;
-}
-
 .fa-code-row {
     display: flex;
     align-items: center;
@@ -247,4 +239,14 @@
 
 @keyframes fa-spin {
     to { transform: rotate(360deg); }
+}
+
+/* 扫描网页二维码：识别期间图标持续旋转，按钮不可重复点击 */
+.gallery-controls .ctrl-btn.scanning {
+    pointer-events: none;
+    opacity: 0.7;
+}
+
+.gallery-controls .ctrl-btn.scanning i {
+    animation: fa-spin 0.9s linear infinite;
 }

@@ -53,159 +53,232 @@
         <main class="tab-stage">
             <!-- ================= TAB 1：SSH ================= -->
             <section class="tab-view active" id="view-ssh" role="tabpanel" aria-label="SSH">
+                <!-- 分边活动栏 + 四个可独立停靠的面板槽位 -->
                 <div class="ssh-layout" id="ssh-layout">
-                    <!-- 服务器分组列表 -->
-                    <aside class="glass-card ssh-sidebar">
-                        <div class="pane-head">
-                            <div class="pane-title">
-                                <i class="fa-regular fa-server"></i>
-                                <span>服务器</span>
-                                <span class="count-badge" id="ssh-server-count">0</span>
-                            </div>
-                            <div class="pane-actions">
-                                <button type="button" id="btn-ssh-import" class="icon-ghost"
-                                    title="从侧边栏「服务器管理」导入">
-                                    <i class="fa-regular fa-cloud-arrow-down"></i>
-                                </button>
-                                <button type="button" id="btn-ssh-add-group" class="icon-ghost" title="新建分组">
-                                    <i class="fa-regular fa-folder-plus"></i>
-                                </button>
-                                <button type="button" id="btn-ssh-add-server" class="icon-ghost" title="添加服务器">
-                                    <i class="fa-regular fa-plus"></i>
-                                </button>
-                            </div>
+                    <nav class="ssh-activitybar" id="ssh-activitybar" role="toolbar"
+                        aria-orientation="vertical" aria-label="SSH 侧栏视图">
+                        <button type="button" class="activity-btn active" data-view="servers"
+                            aria-pressed="true" aria-controls="ssh-sidebar" title="服务器（Ctrl+Shift+E）"
+                            aria-label="服务器">
+                            <i class="fa-regular fa-server"></i>
+                            <span class="activity-badge hidden" id="ssh-activity-server-badge">0</span>
+                        </button>
+                        <button type="button" class="activity-btn" data-view="files"
+                            aria-pressed="false" aria-controls="ssh-files-panel" title="远程文件"
+                            aria-label="远程文件">
+                            <i class="fa-solid fa-folder-open"></i>
+                        </button>
+                        <button type="button" class="activity-btn" data-view="commands"
+                            aria-pressed="false" aria-controls="ssh-commands" title="常用命令"
+                            aria-label="常用命令">
+                            <i class="fa-regular fa-bolt"></i>
+                        </button>
+                        <span class="activity-spacer"></span>
+                        <button type="button" class="activity-btn activity-collapse"
+                            id="btn-ssh-sidebar-collapse" title="折叠全部侧栏（Ctrl+B）"
+                            aria-label="折叠全部侧栏" aria-expanded="true">
+                            <i class="fa-regular fa-angles-left"></i>
+                        </button>
+                    </nav>
+
+                    <div class="ssh-workspace" id="ssh-workspace">
+                        <!-- 上停靠区 -->
+                        <div class="ssh-dock ssh-dock-top" id="ssh-dock-top" data-dock="top" hidden>
+                            <div class="ssh-dock-rail" id="ssh-dock-rail-top" hidden></div>
+                            <span class="ssh-dock-empty">已收起 · 点击图标展开</span>
+                            <div class="ssh-resizer" id="ssh-resizer-top" data-resize="top" role="separator"
+                                aria-orientation="horizontal" aria-label="调整顶部栏高度" tabindex="0"></div>
                         </div>
 
-                        <div class="search-box">
-                            <i class="fa-regular fa-magnifying-glass"></i>
-                            <input type="text" id="ssh-search" placeholder="搜索名称 / 主机 / 用户" autocomplete="off">
-                            <button type="button" id="btn-ssh-search-clear" class="search-clear" title="清除">
-                                <i class="fa-regular fa-circle-xmark"></i>
-                            </button>
-                        </div>
+                        <div class="ssh-dock-middle" id="ssh-dock-middle">
+                            <!-- 左停靠区：默认承载服务器 / 远程文件 / 常用命令 -->
+                            <div class="ssh-dock ssh-dock-left" id="ssh-dock-left" data-dock="left">
+                                <div class="ssh-resizer" id="ssh-resizer-left" data-resize="left" role="separator"
+                                    aria-orientation="vertical" aria-label="调整左侧栏宽度" tabindex="0"></div>
 
-                        <div class="ssh-server-list" id="ssh-server-list"></div>
+                                <!-- 服务器分组列表 -->
+                                <aside class="glass-card ssh-sidebar" id="ssh-sidebar" data-panel="servers"
+                                    data-dock="left" aria-label="服务器" aria-hidden="false">
+                                    <div class="pane-head" title="拖动标题栏可停靠到上 / 下 / 左 / 右边缘">
+                                        <div class="pane-title">
+                                            <i class="fa-regular fa-server"></i>
+                                            <span>服务器</span>
+                                            <span class="count-badge" id="ssh-server-count">0</span>
+                                        </div>
+                                        <div class="pane-actions">
+                                            <button type="button" id="btn-ssh-import" class="icon-ghost"
+                                                title="从侧边栏「服务器管理」导入">
+                                                <i class="fa-regular fa-cloud-arrow-down"></i>
+                                            </button>
+                                            <button type="button" id="btn-ssh-add-group" class="icon-ghost" title="新建分组">
+                                                <i class="fa-regular fa-folder-plus"></i>
+                                            </button>
+                                            <button type="button" id="btn-ssh-add-server" class="icon-ghost" title="添加服务器">
+                                                <i class="fa-regular fa-plus"></i>
+                                            </button>
+                                        </div>
+                                    </div>
 
-                            <div class="pane-foot">
-                            <i class="fa-regular fa-shield-halved"></i>
-                            <span>凭据仅保存在本机 · 真实 SSH 经本地桥接</span>
-                        </div>
-                    </aside>
+                                    <div class="search-box">
+                                        <i class="fa-regular fa-magnifying-glass"></i>
+                                        <input type="text" id="ssh-search" placeholder="搜索名称 / 主机 / 用户" autocomplete="off">
+                                        <button type="button" id="btn-ssh-search-clear" class="search-clear" title="清除">
+                                            <i class="fa-regular fa-circle-xmark"></i>
+                                        </button>
+                                    </div>
 
-                    <!-- 终端 -->
-                    <section class="glass-card terminal-pane" id="terminal-pane">
-                        <div class="terminal-chrome">
-                            <div class="window-dots" aria-hidden="true">
-                                <span class="dot-red"></span>
-                                <span class="dot-amber"></span>
-                                <span class="dot-green"></span>
+                                    <div class="ssh-server-list" id="ssh-server-list"></div>
+
+                                    <div class="pane-foot">
+                                        <i class="fa-regular fa-shield-halved"></i>
+                                        <span>凭据仅保存在本机 · 真实 SSH 经本地桥接</span>
+                                    </div>
+                                </aside>
+
+                                <!-- 远程文件：内容由 js/workbench-ssh.js 动态生成，支持多窗口 -->
+                                <aside class="glass-card ssh-files" id="ssh-files-panel" data-panel="files"
+                                    data-dock="left" aria-label="远程文件" aria-hidden="true" hidden></aside>
+
+                                <!-- 常用命令 -->
+                                <aside class="glass-card ssh-commands" id="ssh-commands" data-panel="commands"
+                                    data-dock="left" aria-hidden="true" hidden>
+                                    <div class="pane-head" title="拖动标题栏可停靠到上 / 下 / 左 / 右边缘">
+                                        <div class="pane-title">
+                                            <i class="fa-regular fa-bolt"></i>
+                                            <span>常用命令</span>
+                                            <span class="count-badge" id="ssh-command-count">0</span>
+                                        </div>
+                                        <div class="pane-actions">
+                                            <button type="button" id="btn-cmd-import-xshell" class="icon-ghost" title="从 Xshell 导入快速命令">
+                                                <i class="fa-regular fa-cloud-arrow-down"></i>
+                                            </button>
+                                            <button type="button" id="btn-cmd-add-group" class="icon-ghost" title="新建命令分组">
+                                                <i class="fa-regular fa-folder-plus"></i>
+                                            </button>
+                                            <button type="button" id="btn-cmd-add" class="icon-ghost" title="添加常用命令">
+                                                <i class="fa-regular fa-plus"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="search-box cmd-search-box">
+                                        <i class="fa-regular fa-magnifying-glass"></i>
+                                        <input type="text" id="ssh-cmd-search" placeholder="搜索命令 / 分组" autocomplete="off" aria-label="搜索常用命令">
+                                        <button type="button" id="btn-ssh-cmd-search-clear" class="search-clear" title="清除">
+                                            <i class="fa-regular fa-circle-xmark"></i>
+                                        </button>
+                                    </div>
+                                    <div class="cmd-list" id="ssh-command-list"></div>
+                                    <div class="pane-foot">
+                                        <i class="fa-regular fa-hand-pointer"></i>
+                                        <span>点击发送并执行 · Shift+点击仅填入 · 拖动排序</span>
+                                    </div>
+                                </aside>
                             </div>
-                            <div class="terminal-tabs" id="terminal-tabs"></div>
-                            <div class="terminal-tools">
-                                <button type="button" id="btn-ssh-bridge" class="icon-ghost bridge-btn"
-                                    title="真实 SSH 桥接设置">
-                                    <i class="fa-regular fa-plug"></i>
-                                    <span class="bridge-dot" id="ssh-bridge-dot"></span>
-                                </button>
-                                <button type="button" id="btn-terminal-files" class="icon-ghost files-toggle"
-                                    title="远程文件（上传 / 下载 / 编辑）">
-                                    <i class="fa-solid fa-folder-open"></i>
-                                </button>
-                                <button type="button" id="btn-toggle-commands" class="icon-ghost commands-toggle"
-                                    title="常用命令">
-                                    <i class="fa-regular fa-bolt"></i>
-                                </button>
-                                <button type="button" id="btn-terminal-clear" class="icon-ghost" title="清屏">
-                                    <i class="fa-regular fa-eraser"></i>
-                                </button>
-                                <button type="button" id="btn-terminal-new" class="icon-ghost" title="新建会话">
-                                    <i class="fa-regular fa-plus"></i>
-                                </button>
-                            </div>
-                        </div>
 
-                        <div class="terminal-body">
-                            <div class="terminal-empty" id="terminal-empty">
-                                <div class="empty-orbit">
-                                    <i class="fa-regular fa-terminal"></i>
+                            <!-- 终端 -->
+                            <section class="glass-card terminal-pane" id="terminal-pane">
+                                <div class="terminal-chrome">
+                                    <div class="window-dots" aria-hidden="true">
+                                        <span class="dot-red"></span>
+                                        <span class="dot-amber"></span>
+                                        <span class="dot-green"></span>
+                                    </div>
+                                    <div class="terminal-tabs" id="terminal-tabs"></div>
+                                    <div class="terminal-tools">
+                                        <button type="button" id="btn-ssh-bridge" class="icon-ghost bridge-btn"
+                                            title="真实 SSH 桥接设置">
+                                            <i class="fa-regular fa-plug"></i>
+                                            <span class="bridge-dot" id="ssh-bridge-dot"></span>
+                                        </button>
+                                        <button type="button" id="btn-terminal-files" class="icon-ghost files-toggle"
+                                            title="远程文件（上传 / 下载 / 编辑）">
+                                            <i class="fa-solid fa-folder-open"></i>
+                                        </button>
+                                        <button type="button" id="btn-toggle-commands" class="icon-ghost commands-toggle"
+                                            title="常用命令">
+                                            <i class="fa-regular fa-bolt"></i>
+                                        </button>
+                                        <button type="button" id="btn-terminal-clear" class="icon-ghost" title="清屏">
+                                            <i class="fa-regular fa-eraser"></i>
+                                        </button>
+                                        <button type="button" id="btn-terminal-new" class="icon-ghost" title="新建会话">
+                                            <i class="fa-regular fa-plus"></i>
+                                        </button>
+                                    </div>
                                 </div>
-                                <h2>SSH 终端</h2>
-                                <p>连接真实服务器。首次使用需要先启动本机桥接服务；<br>
-                                    支持分组、常用命令与多会话标签。</p>
-                                <div class="empty-actions">
-                                    <button type="button" class="glass-btn primary" id="btn-empty-add-server">
-                                        <i class="fa-regular fa-plus"></i> 添加服务器
-                                    </button>
-                                    <button type="button" class="glass-btn" id="btn-empty-import">
-                                        <i class="fa-regular fa-cloud-arrow-down"></i> 导入已有服务器
-                                    </button>
+
+                                <div class="terminal-body">
+                                    <div class="terminal-empty" id="terminal-empty">
+                                        <div class="empty-orbit">
+                                            <i class="fa-regular fa-terminal"></i>
+                                        </div>
+                                        <h2>SSH 终端</h2>
+                                        <p>连接真实服务器。首次使用需要先启动本机桥接服务；<br>
+                                            支持分组、常用命令与多会话标签。</p>
+                                        <div class="empty-actions">
+                                            <button type="button" class="glass-btn primary" id="btn-empty-add-server">
+                                                <i class="fa-regular fa-plus"></i> 添加服务器
+                                            </button>
+                                            <button type="button" class="glass-btn" id="btn-empty-import">
+                                                <i class="fa-regular fa-cloud-arrow-down"></i> 导入已有服务器
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="terminal-screen hidden" id="terminal-screen">
+                                        <div class="real-terminal hidden" id="real-terminal"></div>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="terminal-screen hidden" id="terminal-screen">
-                                <div class="real-terminal hidden" id="real-terminal"></div>
+                                <footer class="terminal-statusbar">
+                                    <div class="status-left">
+                                        <div class="status-cwd empty" id="term-cwd-wrap">
+                                            <span class="status-cwd-path" id="term-cwd-path"
+                                                title="尚未获取当前目录" aria-live="polite">—</span>
+                                            <button type="button" class="status-copy" id="btn-copy-cwd"
+                                                title="复制当前目录" aria-label="复制当前目录" disabled>
+                                                <i class="fa-regular fa-copy"></i>
+                                            </button>
+                                        </div>
+                                        <span class="status-sep"></span>
+                                        <span class="status-dot" id="term-status-dot"></span>
+                                        <span id="term-status-text">未连接</span>
+                                        <span class="status-sep"></span>
+                                        <span id="term-session-meta">选择服务器开始</span>
+                                    </div>
+                                    <div class="status-right">
+                                        <span>UTF-8</span>
+                                        <span id="term-clock">--:--:--</span>
+                                    </div>
+                                </footer>
+                            </section>
+
+                            <!-- 右停靠区 -->
+                            <div class="ssh-dock ssh-dock-right" id="ssh-dock-right" data-dock="right" hidden>
+                                <div class="ssh-resizer" id="ssh-resizer-right" data-resize="right" role="separator"
+                                    aria-orientation="vertical" aria-label="调整右侧栏宽度" tabindex="0"></div>
                             </div>
                         </div>
 
-                        <footer class="terminal-statusbar">
-                            <div class="status-left">
-                                <div class="status-cwd empty" id="term-cwd-wrap">
-                                    <span class="status-cwd-path" id="term-cwd-path"
-                                        title="尚未获取当前目录" aria-live="polite">—</span>
-                                    <button type="button" class="status-copy" id="btn-copy-cwd"
-                                        title="复制当前目录" aria-label="复制当前目录" disabled>
-                                        <i class="fa-regular fa-copy"></i>
-                                    </button>
-                                </div>
-                                <span class="status-sep"></span>
-                                <span class="status-dot" id="term-status-dot"></span>
-                                <span id="term-status-text">未连接</span>
-                                <span class="status-sep"></span>
-                                <span id="term-session-meta">选择服务器开始</span>
-                            </div>
-                            <div class="status-right">
-                                <span>UTF-8</span>
-                                <span id="term-clock">--:--:--</span>
-                            </div>
-                        </footer>
-                    </section>
+                        <!-- 下停靠区 -->
+                        <div class="ssh-dock ssh-dock-bottom" id="ssh-dock-bottom" data-dock="bottom" hidden>
+                            <div class="ssh-dock-rail" id="ssh-dock-rail-bottom" hidden></div>
+                            <span class="ssh-dock-empty">已收起 · 点击图标展开</span>
+                            <div class="ssh-resizer" id="ssh-resizer-bottom" data-resize="bottom" role="separator"
+                                aria-orientation="horizontal" aria-label="调整底部栏高度" tabindex="0"></div>
+                        </div>
+                    </div>
 
-                    <!-- 远程文件：内容由 js/workbench-ssh.js 动态生成，支持多窗口 -->
-                    <aside class="glass-card ssh-files" id="ssh-files-panel" aria-label="远程文件"></aside>
+                    <!-- 右侧面板活动栏：停靠到右侧的功能图标跟随到右侧 -->
+                    <nav class="ssh-activitybar ssh-activitybar-right" id="ssh-activitybar-right" role="toolbar"
+                        aria-orientation="vertical" aria-label="SSH 右侧视图" hidden>
+                        <span class="activity-spacer"></span>
+                    </nav>
 
-                    <!-- 常用命令 -->
-                    <aside class="glass-card ssh-commands" id="ssh-commands">
-                        <div class="pane-head">
-                            <div class="pane-title">
-                                <i class="fa-regular fa-bolt"></i>
-                                <span>常用命令</span>
-                                <span class="count-badge" id="ssh-command-count">0</span>
-                            </div>
-                            <div class="pane-actions">
-                                <button type="button" id="btn-cmd-import-xshell" class="icon-ghost" title="从 Xshell 导入快速命令">
-                                    <i class="fa-regular fa-cloud-arrow-down"></i>
-                                </button>
-                                <button type="button" id="btn-cmd-add-group" class="icon-ghost" title="新建命令分组">
-                                    <i class="fa-regular fa-folder-plus"></i>
-                                </button>
-                                <button type="button" id="btn-cmd-add" class="icon-ghost" title="添加常用命令">
-                                    <i class="fa-regular fa-plus"></i>
-                                </button>
-                            </div>
-                        </div>
-                        <div class="search-box cmd-search-box">
-                            <i class="fa-regular fa-magnifying-glass"></i>
-                            <input type="text" id="ssh-cmd-search" placeholder="搜索命令 / 分组" autocomplete="off" aria-label="搜索常用命令">
-                            <button type="button" id="btn-ssh-cmd-search-clear" class="search-clear" title="清除">
-                                <i class="fa-regular fa-circle-xmark"></i>
-                            </button>
-                        </div>
-                        <div class="cmd-list" id="ssh-command-list"></div>
-                        <div class="pane-foot">
-                            <i class="fa-regular fa-hand-pointer"></i>
-                            <span>点击发送并执行 · Shift+点击仅填入 · 拖动排序</span>
-                        </div>
-                    </aside>
+                    <!-- 拖动停靠时的落点预览 -->
+                    <div class="ssh-dock-preview hidden" id="ssh-dock-preview" aria-hidden="true">
+                        <span id="ssh-dock-preview-label">停靠</span>
+                    </div>
                 </div>
             </section>
 

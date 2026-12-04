@@ -1,33 +1,475 @@
 /* ==========================================================================
    workbench-ssh.css — SSH 工作区（服务器分组 / 终端 / 常用命令）
-   扁平式：纯色表面 + 1px 描边，去除模糊、玻璃高光与投影
-   依赖 css/workbench.css 的扁平变量与通用控件
+   曜石质感：分层渐变表面 + 顶部高光 + 环境辉光，保持扁平轮廓
+   依赖 css/workbench.css 的调色板与通用控件
+   ========================================================================== */
+
+/* ==========================================================================
+   SSH 工作区骨架：固定活动栏 + 四个可独立停靠的面板槽位
    ========================================================================== */
 
 .ssh-layout {
+    --ssh-rail-width: 44px;
+    --ssh-gap: 10px;
+    --ssh-left-width: 280px;
+    --ssh-right-width: 280px;
+    --ssh-top-height: 280px;
+    --ssh-bottom-height: 280px;
     position: relative;
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: 280px minmax(0, 1fr) 288px;
-    gap: 10px;
+    min-width: 0;
+    display: flex;
+    gap: var(--ssh-gap);
+}
+
+.ssh-workspace {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ssh-gap);
+}
+
+.ssh-dock {
+    position: relative;
+    display: flex;
+    gap: var(--ssh-gap);
+    min-width: 0;
+    min-height: 0;
+}
+
+.ssh-dock[hidden] {
+    display: none !important;
+}
+
+.ssh-dock[data-dock="left"],
+.ssh-dock[data-dock="right"] {
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-self: stretch;
+}
+
+.ssh-dock[data-dock="left"] {
+    width: var(--ssh-left-width);
+}
+
+.ssh-dock[data-dock="right"] {
+    width: var(--ssh-right-width);
+}
+
+.ssh-dock[data-dock="top"],
+.ssh-dock[data-dock="bottom"] {
+    flex: 0 0 auto;
+    flex-direction: row;
+    width: 100%;
+}
+
+.ssh-dock[data-dock="top"] {
+    height: var(--ssh-top-height);
+}
+
+.ssh-dock[data-dock="bottom"] {
+    height: var(--ssh-bottom-height);
+}
+
+.ssh-dock-middle {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    gap: var(--ssh-gap);
 }
 
 /* ==========================================================================
-   左侧：服务器列表
+   VS Code 风格活动栏（固定在最左侧）
+   ========================================================================== */
+
+.ssh-activitybar {
+    flex: 0 0 var(--ssh-rail-width);
+    width: var(--ssh-rail-width);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 7px 0;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30%),
+        var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--panel-shadow);
+}
+
+.ssh-activitybar[hidden] {
+    display: none !important;
+}
+
+.ssh-activitybar-right {
+    flex: 0 0 var(--ssh-rail-width);
+}
+
+.ssh-dock-rail {
+    flex: 0 0 var(--ssh-rail-width);
+    width: var(--ssh-rail-width);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 7px 0;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30%),
+        var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--panel-shadow);
+}
+
+.ssh-dock-rail[hidden] {
+    display: none !important;
+}
+
+.ssh-dock-empty {
+    display: none;
+    align-items: center;
+    color: var(--muted-dim);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.ssh-dock[data-dock="top"].dock-empty,
+.ssh-dock[data-dock="bottom"].dock-empty {
+    height: 38px;
+    min-height: 38px;
+    align-items: center;
+}
+
+.ssh-dock[data-dock="top"].dock-empty .ssh-resizer,
+.ssh-dock[data-dock="bottom"].dock-empty .ssh-resizer {
+    display: none;
+}
+
+.ssh-dock[data-dock="top"].dock-empty .ssh-dock-rail,
+.ssh-dock[data-dock="bottom"].dock-empty .ssh-dock-rail {
+    flex: 0 0 auto;
+    width: auto;
+    height: 32px;
+    flex-direction: row;
+    padding: 0 4px;
+    border-radius: var(--radius-md);
+}
+
+.ssh-dock.dock-empty .ssh-dock-empty {
+    display: inline-flex;
+}
+
+.ssh-activitybar .activity-btn[hidden] {
+    display: none !important;
+}
+
+.activity-btn {
+    position: relative;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    transition: color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.activity-btn:hover {
+    color: var(--ink);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+    box-shadow: var(--hairline);
+}
+
+.activity-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.activity-btn.active {
+    color: #fff;
+    background:
+        linear-gradient(90deg, rgba(123, 108, 255, 0.3), rgba(123, 108, 255, 0.06) 78%);
+    box-shadow:
+        inset 2px 0 0 var(--accent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 6px 16px -12px rgba(123, 108, 255, 0.95);
+}
+
+.ssh-activitybar-right .activity-btn.active {
+    background:
+        linear-gradient(270deg, rgba(123, 108, 255, 0.3), rgba(123, 108, 255, 0.06) 78%);
+    box-shadow:
+        inset -2px 0 0 var(--accent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 6px 16px -12px rgba(123, 108, 255, 0.95);
+}
+
+.activity-badge {
+    position: absolute;
+    right: 1px;
+    bottom: 2px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    background: linear-gradient(180deg, #8e80ff, #6a58f5);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.activity-spacer {
+    flex: 1 1 auto;
+    min-height: 8px;
+}
+
+.activity-collapse {
+    color: var(--muted-dim);
+    cursor: pointer;
+}
+
+/* ==========================================================================
+   可独立停靠的侧栏面板
    ========================================================================== */
 
 .ssh-sidebar,
+.ssh-files,
 .ssh-commands {
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
+    overflow: hidden;
     padding: 14px 12px 0;
-    background: var(--surface-1);
+    background:
+        radial-gradient(120% 70% at 50% -30%, rgba(123, 108, 255, 0.09), transparent 62%),
+        var(--surface-1);
     border: 1px solid var(--border);
     border-radius: var(--radius-xl);
+    box-shadow: var(--panel-shadow);
 }
 
+.ssh-sidebar[hidden],
+.ssh-files[hidden],
+.ssh-commands[hidden] {
+    display: none !important;
+}
+
+/* 每个停靠区只有一根分隔条，落在面板与终端之间的间隙里 */
+
+.ssh-dock .ssh-resizer {
+    position: absolute;
+    z-index: 20;
+    touch-action: none;
+}
+
+.ssh-dock[data-dock="left"] .ssh-resizer,
+.ssh-dock[data-dock="right"] .ssh-resizer {
+    top: 0;
+    bottom: 0;
+    width: 10px;
+    cursor: col-resize;
+}
+
+.ssh-dock[data-dock="left"] .ssh-resizer {
+    left: 100%;
+}
+
+.ssh-dock[data-dock="right"] .ssh-resizer {
+    right: 100%;
+}
+
+.ssh-dock[data-dock="top"] .ssh-resizer,
+.ssh-dock[data-dock="bottom"] .ssh-resizer {
+    left: 0;
+    right: 0;
+    height: 10px;
+    cursor: row-resize;
+}
+
+.ssh-dock[data-dock="top"] .ssh-resizer {
+    top: 100%;
+}
+
+.ssh-dock[data-dock="bottom"] .ssh-resizer {
+    bottom: 100%;
+}
+
+.ssh-dock .ssh-resizer::after {
+    content: '';
+    position: absolute;
+    border-radius: 2px;
+    background: transparent;
+    transition: background-color 0.14s ease;
+}
+
+.ssh-dock[data-dock="left"] .ssh-resizer::after,
+.ssh-dock[data-dock="right"] .ssh-resizer::after {
+    top: 12px;
+    bottom: 12px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+}
+
+.ssh-dock[data-dock="top"] .ssh-resizer::after,
+.ssh-dock[data-dock="bottom"] .ssh-resizer::after {
+    left: 12px;
+    right: 12px;
+    top: 50%;
+    height: 2px;
+    transform: translateY(-50%);
+}
+
+.ssh-dock .ssh-resizer:hover::after,
+.ssh-dock .ssh-resizer.dragging::after,
+.ssh-dock .ssh-resizer:focus-visible::after {
+    background: var(--accent);
+}
+
+.ssh-dock .ssh-resizer:focus-visible {
+    outline: none;
+}
+
+.terminal-pane {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* 上 / 下停靠时服务器列表改成多列，避免整行只剩一条； */
+.ssh-sidebar[data-dock="top"] .ssh-server-list,
+.ssh-sidebar[data-dock="bottom"] .ssh-server-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    align-content: start;
+    align-items: start;
+    gap: 8px;
+}
+
+.ssh-sidebar[data-dock="top"] .ssh-server-list > .list-empty,
+.ssh-sidebar[data-dock="bottom"] .ssh-server-list > .list-empty {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 12px;
+    padding: 14px;
+    line-height: 1.5;
+}
+
+.ssh-sidebar[data-dock="top"] .ssh-server-list > .list-empty > i,
+.ssh-sidebar[data-dock="bottom"] .ssh-server-list > .list-empty > i {
+    font-size: 18px;
+}
+
+.ssh-sidebar[data-dock="top"] .ssh-server-list > .list-empty > span,
+.ssh-sidebar[data-dock="bottom"] .ssh-server-list > .list-empty > span {
+    text-align: left;
+}
+
+.ssh-sidebar[data-dock="top"] .ssh-server-list > .list-empty .glass-btn,
+.ssh-sidebar[data-dock="bottom"] .ssh-server-list > .list-empty .glass-btn {
+    margin-top: 0;
+    height: 30px;
+}
+
+/* 拖动停靠预览：在目标边缘显示半透明落点框 */
+
+.ssh-dock-preview {
+    position: absolute;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--accent);
+    border-radius: var(--radius-xl);
+    background: var(--accent-soft);
+    pointer-events: none;
+}
+
+.ssh-dock-preview.dock-left {
+    top: 0;
+    bottom: 0;
+    left: calc(var(--ssh-rail-width) + var(--ssh-gap));
+    width: calc(32% - var(--ssh-rail-width) - var(--ssh-gap));
+}
+
+.ssh-dock-preview.dock-right {
+    top: 0;
+    right: calc(var(--ssh-rail-width) + var(--ssh-gap));
+    bottom: 0;
+    width: calc(32% - var(--ssh-rail-width) - var(--ssh-gap));
+}
+
+.ssh-dock-preview.dock-top {
+    top: 0;
+    left: calc(var(--ssh-rail-width) + var(--ssh-gap));
+    right: 0;
+    height: 32%;
+}
+
+.ssh-dock-preview.dock-bottom {
+    bottom: 0;
+    left: calc(var(--ssh-rail-width) + var(--ssh-gap));
+    right: 0;
+    height: 32%;
+}
+
+.ssh-dock-preview span {
+    padding: 6px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: var(--elev-shadow);
+}
+
+/* 拖动标题栏停靠时保持抓取光标 */
+
+.pane-head {
+    cursor: grab;
+    touch-action: none;
+}
+
+.pane-head .icon-ghost,
+.pane-head button,
+.pane-head input,
+.pane-head select {
+    cursor: pointer;
+}
+
+body.ssh-docking,
+body.ssh-docking * {
+    cursor: grabbing !important;
+    user-select: none !important;
+}
 .pane-head {
     position: relative;
     z-index: 1;
@@ -36,7 +478,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 0 2px 10px;
+    margin-bottom: 10px;
+    padding: 0 2px 9px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
 }
 
 .pane-title {
@@ -53,19 +497,33 @@
 }
 
 .pane-title > i {
-    font-size: 12.5px;
-    color: var(--accent);
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    font-size: 10.5px;
+    color: #c9c3ff;
+    background:
+        linear-gradient(180deg, rgba(123, 108, 255, 0.26), rgba(123, 108, 255, 0.1));
+    border: 1px solid rgba(123, 108, 255, 0.28);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 4px 10px -6px rgba(123, 108, 255, 0.85);
 }
 
 .count-badge {
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--surface-3);
+    border: 1px solid rgba(255, 255, 255, 0.06);
     color: var(--ink-soft);
     font-family: var(--font-mono);
     font-size: 10px;
     font-weight: 600;
     line-height: 1.6;
+    box-shadow: var(--hairline);
 }
 
 .pane-actions {
@@ -82,7 +540,8 @@
     gap: 7px;
     margin: 0 -10px;
     padding: 8px 12px;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid rgba(255, 255, 255, 0.055);
+    background: linear-gradient(180deg, rgba(5, 8, 13, 0.18), rgba(5, 8, 13, 0.5));
     color: var(--muted-dim);
     font-size: 10.5px;
     line-height: 1.4;
@@ -103,16 +562,19 @@
     gap: 7px;
     height: 34px;
     padding: 0 10px;
-    margin-bottom: 8px;
+    margin-bottom: 9px;
     border-radius: var(--radius-md);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    transition: border-color 0.14s ease, background-color 0.14s ease;
+    background: var(--well);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .search-box:focus-within {
-    border-color: var(--accent);
-    background: var(--surface-3);
+    border-color: var(--accent-line);
+    box-shadow:
+        inset 0 1px 3px rgba(0, 0, 0, 0.5),
+        0 0 0 3px rgba(123, 108, 255, 0.12);
 }
 
 .search-box > i {
@@ -301,14 +763,21 @@
 
 .srv-item:hover,
 .srv-item:focus-visible {
-    background: var(--surface-2);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 100%),
+        var(--surface-2);
     border-color: var(--border);
+    box-shadow: var(--hairline);
 }
 
 .srv-item.active {
-    background: var(--accent-soft);
+    background:
+        linear-gradient(90deg, rgba(123, 108, 255, 0.3), rgba(123, 108, 255, 0.08) 85%);
     border-color: var(--accent-line);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow:
+        inset 2px 0 0 var(--accent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 8px 20px -16px rgba(123, 108, 255, 0.95);
 }
 
 .srv-status {
@@ -321,6 +790,7 @@
 
 .srv-status.online {
     background: var(--success);
+    box-shadow: 0 0 7px rgba(58, 215, 155, 0.85);
 }
 
 .srv-info {
@@ -370,7 +840,7 @@
 }
 
 .srv-item.active .srv-actions {
-    background: #232544;
+    background: #212640;
 }
 
 .srv-item:hover .srv-actions,
@@ -428,6 +898,22 @@
     font-size: 11.5px;
 }
 
+/* 面板被压缩时收紧服务器空状态，避免导入按钮落到面板外 */
+.ssh-sidebar.panel-compact .list-empty {
+    padding: 8px 6px;
+    gap: 4px;
+}
+
+.ssh-sidebar.panel-compact .list-empty > i {
+    display: none;
+}
+
+.ssh-sidebar.panel-compact .list-empty .glass-btn {
+    height: 26px;
+    margin-top: 0;
+    font-size: 10.5px;
+}
+
 /* ==========================================================================
    终端
    ========================================================================== */
@@ -438,9 +924,15 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: #080b10;
-    border: 1px solid var(--border-strong);
+    background:
+        radial-gradient(120% 80% at 50% -20%, rgba(123, 108, 255, 0.1), transparent 58%),
+        #080c13;
+    border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: var(--radius-xl);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.07),
+        0 30px 60px -40px rgba(0, 0, 0, 0.95),
+        0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
 .terminal-chrome {
@@ -452,8 +944,13 @@
     align-items: center;
     gap: 10px;
     padding: 0 10px 0 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface-1);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 100%),
+        var(--surface-1);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.07),
+        0 1px 0 rgba(0, 0, 0, 0.55);
 }
 
 .window-dots {
@@ -467,18 +964,22 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        inset 0 -1px 1px rgba(0, 0, 0, 0.35),
+        0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 .dot-red {
-    background: #ef5350;
+    background: linear-gradient(180deg, #ff7a76, #d94440);
 }
 
 .dot-amber {
-    background: #f0b429;
+    background: linear-gradient(180deg, #ffcf6b, #df9a13);
 }
 
 .dot-green {
-    background: #34c98a;
+    background: linear-gradient(180deg, #5ee7ae, #1fae77);
 }
 
 .terminal-tabs {
@@ -516,14 +1017,20 @@
 }
 
 .term-tab:hover {
-    background: var(--surface-2);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
     color: var(--ink-soft);
+    box-shadow: var(--hairline);
 }
 
 .term-tab.active {
-    background: var(--surface-3);
-    border-color: var(--border-strong);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02)),
+        var(--surface-3);
+    border-color: rgba(255, 255, 255, 0.14);
     color: var(--ink);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 4px 12px -8px rgba(0, 0, 0, 0.9);
 }
 
 .term-tab .tab-dot {
@@ -536,6 +1043,7 @@
 
 .term-tab .tab-dot.connected {
     background: var(--success);
+    box-shadow: 0 0 7px rgba(58, 215, 155, 0.9);
 }
 
 .term-tab .tab-dot.connecting {
@@ -588,7 +1096,7 @@
 }
 
 .commands-toggle {
-    display: none;
+    display: inline-flex;
 }
 
 .terminal-body {
@@ -596,6 +1104,21 @@
     z-index: 1;
     flex: 1;
     min-height: 0;
+}
+
+/* 终端空屏的微网格与环境光，避免大面积纯黑显得空浦 */
+.terminal-body::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(58% 48% at 50% 42%, rgba(123, 108, 255, 0.13), transparent 72%),
+        radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1.2px);
+    background-size: auto, 20px 20px;
+    -webkit-mask-image: radial-gradient(82% 72% at 50% 45%, #000 8%, transparent 80%);
+    mask-image: radial-gradient(82% 72% at 50% 45%, #000 8%, transparent 80%);
+    opacity: 0.6;
 }
 
 /* 空状态 */
@@ -614,16 +1137,31 @@
 
 .empty-orbit {
     position: relative;
-    width: 64px;
-    height: 64px;
+    width: 72px;
+    height: 72px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--radius-lg);
-    font-size: 24px;
-    color: var(--accent);
-    background: var(--surface-1);
-    border: 1px solid var(--border-strong);
+    border-radius: 18px;
+    font-size: 26px;
+    color: #c9c3ff;
+    background:
+        radial-gradient(100% 100% at 50% 0%, rgba(123, 108, 255, 0.45), rgba(123, 108, 255, 0.08) 68%),
+        var(--surface-1);
+    border: 1px solid rgba(123, 108, 255, 0.35);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        0 18px 38px -18px rgba(123, 108, 255, 0.85),
+        0 0 0 8px rgba(123, 108, 255, 0.045);
+}
+
+.empty-orbit::after {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    pointer-events: none;
 }
 
 .terminal-empty h2 {
@@ -683,8 +1221,10 @@
     justify-content: space-between;
     gap: 10px;
     padding: 0 14px;
-    border-top: 1px solid var(--border);
-    background: var(--surface-1);
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(0, 0, 0, 0.18)),
+        #0e141d;
     color: var(--muted-dim);
     font-size: 10.5px;
     white-space: nowrap;
@@ -789,6 +1329,7 @@
 
 .status-dot.connected {
     background: var(--success);
+    box-shadow: 0 0 7px rgba(58, 215, 155, 0.9);
 }
 
 .status-dot.connecting {
@@ -923,9 +1464,15 @@
     padding: 7px 9px 7px 21px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
-    background: var(--surface-2);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 60%),
+        var(--surface-2);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.045),
+        0 1px 2px rgba(0, 0, 0, 0.3);
     cursor: pointer;
-    transition: background-color 0.14s ease, border-color 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
     outline: none;
     text-align: left;
 }
@@ -1007,12 +1554,18 @@
 
 .cmd-item:hover,
 .cmd-item:focus-visible {
-    border-color: var(--border-strong);
-    background: var(--surface-3);
+    border-color: rgba(255, 255, 255, 0.13);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 60%),
+        var(--surface-3);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 8px 18px -14px rgba(0, 0, 0, 0.95);
 }
 
 .cmd-item:active {
     background: var(--surface-hover);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5);
 }
 
 .cmd-name {
@@ -1078,8 +1631,13 @@
     gap: 10px;
     padding: 10px 12px;
     border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--surface-2);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background:
+        linear-gradient(180deg, rgba(123, 108, 255, 0.14), rgba(123, 108, 255, 0.04)),
+        var(--surface-2);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.07),
+        0 8px 20px -16px rgba(0, 0, 0, 0.9);
 }
 
 .connect-target > i {
@@ -1089,11 +1647,13 @@
     align-items: center;
     justify-content: center;
     border-radius: var(--radius-sm);
-    background: var(--surface-3);
-    border: 1px solid var(--border);
-    color: var(--accent);
+    background:
+        linear-gradient(180deg, rgba(123, 108, 255, 0.3), rgba(123, 108, 255, 0.13));
+    border: 1px solid rgba(123, 108, 255, 0.32);
+    color: #c9c3ff;
     font-size: 12.5px;
     flex: 0 0 auto;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .connect-target > div {
@@ -1126,41 +1686,30 @@
 
 @media (max-width: 1240px) {
     .ssh-layout {
-        grid-template-columns: 256px minmax(0, 1fr) 264px;
+        --ssh-left-width: 260px;
+        --ssh-right-width: 260px;
     }
 }
 
-@media (max-width: 1150px) {
+@media (max-width: 1000px) {
     .ssh-layout {
-        grid-template-columns: 244px minmax(0, 1fr);
+        --ssh-rail-width: 40px;
+        --ssh-left-width: 240px;
+        --ssh-right-width: 240px;
     }
 
-    .ssh-commands {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: 288px;
-        z-index: 25;
-        transform: translateX(calc(100% + 12px));
-        transition: transform 0.22s var(--ease-out);
-        background: var(--surface-1);
-        border: 1px solid var(--border-strong);
-    }
-
-    .ssh-layout.commands-open .ssh-commands {
-        transform: none;
-    }
-
-    .commands-toggle {
-        display: inline-flex;
+    .activity-btn {
+        width: 30px;
+        height: 30px;
+        font-size: 12px;
     }
 }
 
 @media (max-width: 880px) {
     .ssh-layout {
-        grid-template-columns: 208px minmax(0, 1fr);
-        gap: 8px;
+        --ssh-left-width: 220px;
+        --ssh-right-width: 220px;
+        --ssh-gap: 8px;
     }
 
     .status-cwd {
@@ -1195,8 +1744,16 @@
 
 @media (max-width: 720px) {
     .ssh-layout {
-        grid-template-columns: 180px minmax(0, 1fr);
-        gap: 6px;
+        --ssh-rail-width: 36px;
+        --ssh-left-width: 190px;
+        --ssh-right-width: 190px;
+        --ssh-gap: 6px;
+    }
+
+    .activity-btn {
+        width: 26px;
+        height: 26px;
+        font-size: 11px;
     }
 
     .ssh-sidebar,
@@ -1318,7 +1875,7 @@
 .real-term-instance .xterm-viewport {
     background: transparent !important;
     scrollbar-width: thin;
-    scrollbar-color: var(--surface-hover) transparent;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .real-term-instance .xterm-viewport::-webkit-scrollbar {
@@ -1327,7 +1884,7 @@
 
 .real-term-instance .xterm-viewport::-webkit-scrollbar-thumb {
     border-radius: 8px;
-    background: var(--surface-hover);
+    background: rgba(255, 255, 255, 0.16);
 }
 
 .real-term-instance .xterm-screen {
@@ -1352,12 +1909,15 @@
     height: 5px;
     border-radius: 50%;
     background: var(--border-strong);
-    box-shadow: 0 0 0 2px var(--surface-1);
-    transition: background-color 0.16s ease;
+    box-shadow: 0 0 0 2px #151c26;
+    transition: background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .bridge-dot.online {
     background: var(--success);
+    box-shadow:
+        0 0 0 2px #151c26,
+        0 0 8px rgba(58, 215, 155, 0.9);
 }
 
 .bridge-dot.offline {
@@ -1457,29 +2017,28 @@
    远程文件面板（上传 / 下载 / 在线编辑）
    ========================================================================== */
 
-.files-toggle.active {
+.files-toggle.active,
+.commands-toggle.active {
     color: var(--ink);
     background: var(--surface-3);
     border-color: var(--border-strong);
 }
 
+/* 拖拽侧栏宽度时全局保持列宽光标 */
+body.ssh-resizing,
+body.ssh-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
+}
+
+body.ssh-resizing-y,
+body.ssh-resizing-y * {
+    cursor: row-resize !important;
+    user-select: none !important;
+}
+
 .ssh-files {
-    display: none;
-    flex-direction: column;
     min-height: 0;
-    padding: 14px 12px 0;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-}
-
-.ssh-layout.files-open .ssh-files {
-    display: flex;
-}
-
-/* 文件面板与常用命令共用右列：打开文件时让位给文件列表 */
-.ssh-layout.files-open .ssh-commands {
-    display: none;
 }
 
 .files-pathbar {
@@ -1591,7 +2150,7 @@
     overflow-y: auto;
     border-top: 1px solid var(--border);
     scrollbar-width: thin;
-    scrollbar-color: var(--surface-hover) transparent;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .files-list::-webkit-scrollbar {
@@ -1600,7 +2159,7 @@
 
 .files-list::-webkit-scrollbar-thumb {
     border-radius: 8px;
-    background: var(--surface-hover);
+    background: rgba(255, 255, 255, 0.16);
 }
 
 .files-list:empty {
@@ -1625,17 +2184,19 @@
     font-size: 11.5px;
     cursor: pointer;
     outline: none;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .file-row:hover {
     background: var(--surface-2);
     color: var(--ink);
+    box-shadow: var(--hairline);
 }
 
 .file-row.selected {
-    background: var(--surface-3);
+    background: linear-gradient(90deg, rgba(123, 108, 255, 0.24), rgba(123, 108, 255, 0.06));
     color: var(--ink);
+    box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .file-row:focus-visible {
@@ -1812,10 +2373,14 @@
     flex-direction: column;
     min-width: 320px;
     min-height: 300px;
-    background: var(--surface-1);
-    border: 1px solid var(--border-strong);
+    background:
+        radial-gradient(120% 70% at 50% -30%, rgba(123, 108, 255, 0.1), transparent 62%),
+        var(--surface-1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: var(--radius-xl);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 40px 90px -40px rgba(0, 0, 0, 0.95);
     overflow: hidden;
     resize: both;
     z-index: 60;
@@ -1895,7 +2460,7 @@
 
 .files-transfer-list::-webkit-scrollbar-thumb {
     border-radius: 6px;
-    background: var(--surface-hover);
+    background: rgba(255, 255, 255, 0.16);
 }
 
 .files-transfer {
@@ -2184,35 +2749,10 @@
     cursor: default;
 }
 
-/* 窄屏：文件面板改为右侧浮层，和常用命令一致 */
-
-@media (max-width: 1150px) {
-    .ssh-files {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        display: flex;
-        width: 308px;
-        z-index: 26;
-        background: var(--surface-1);
-        border: 1px solid var(--border-strong);
-        transform: translateX(calc(100% + 12px));
-        transition: transform 0.22s var(--ease-out), visibility 0.22s;
-        visibility: hidden;
-        pointer-events: none;
-    }
-
-    .ssh-layout.files-open .ssh-files {
-        transform: none;
-        visibility: visible;
-        pointer-events: auto;
-    }
-}
+/* 窄屏适配：文件面板与其它侧栏视图共用同一列 */
 
 @media (max-width: 720px) {
     .ssh-files {
-        width: 280px;
         padding: 10px 8px 0;
     }
 
@@ -2222,11 +2762,5 @@
 
     .files-drop-hint {
         display: none;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .ssh-files {
-        transition: none;
     }
 }

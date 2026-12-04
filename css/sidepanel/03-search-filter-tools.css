@@ -97,6 +97,12 @@ padding-left: 30px;
     padding: 0 4px;
 }
 
+.scratchpad-tool-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
 .tool-info {
     font-size: 11px;
     color: #94a3b8;

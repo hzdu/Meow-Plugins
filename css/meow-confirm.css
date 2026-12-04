@@ -141,3 +141,69 @@
     border-color: #007aff;
     background: #0f172a;
 }
+
+/* 表单对话框（文本 + 下拉） */
+.meow-form-fields {
+    margin-top: 4px;
+    text-align: left;
+}
+
+.meow-form-field {
+    margin-top: 12px;
+}
+
+.meow-form-label {
+    display: block;
+    font-size: 13px;
+    color: #8e8e93;
+    margin-bottom: 6px;
+}
+
+.meow-form-select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    font-size: 15px;
+    line-height: 1.4;
+    outline: none;
+    background: #f8fafc;
+    color: #1e293b;
+    box-sizing: border-box;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.2s;
+}
+
+.meow-form-select:focus {
+    border-color: #007aff;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.12);
+}
+
+.meow-form-hint {
+    font-size: 12px;
+    line-height: 1.4;
+    color: #8e8e93;
+    margin-top: 6px;
+}
+
+.dark .meow-form-select,
+.theme-dark .meow-form-select {
+    background: #1e293b;
+    border-color: #475569;
+    color: #e2e8f0;
+}
+
+.dark .meow-form-select:focus,
+.theme-dark .meow-form-select:focus {
+    border-color: #007aff;
+    background: #0f172a;
+}
+
+.dark .meow-form-label,
+.theme-dark .meow-form-label,
+.dark .meow-form-hint,
+.theme-dark .meow-form-hint {
+    color: #94a3b8;
+}

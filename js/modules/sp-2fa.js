@@ -282,7 +282,6 @@ function render2FA() {
         card.className = 'fa-card';
         card.dataset.id = account.id;
 
-        const safeKey = escapeHtml(account.key);
         const safeName = escapeHtml(account.name);
 
         card.innerHTML = `
@@ -295,7 +294,6 @@ function render2FA() {
                     <i class="fa-regular fa-xmark fa-del-btn" data-id="${account.id}"></i>
                 </div>
             </div>
-            <div class="fa-card-key">${safeKey}</div>
             <div class="fa-code-row" data-id="${account.id}">
                 <div class="fa-timer">
                     <svg class="fa-timer-svg" viewBox="0 0 28 28">
@@ -584,6 +582,161 @@ function export2FABackup() {
     showToast(`已导出 ${lines.length} 个密钥`);
 }
 
+// ===== 扫描当前网页上的二维码 =====
+// 页面上的 2FA 二维码可能是 <img>、<canvas>、SVG 甚至 CSS 绘制，
+// 直接读取元素会遇到跨域污染画布的问题，所以统一截取当前标签页可见区域，
+// 再用本地 jsQR（js/vendor/jsQR.js）解码。二维码需要完整出现在可见区域内。
+async function captureVisibleTabForQR() {
+    if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.captureVisibleTab) {
+        throw new Error('capture-unavailable');
+    }
+
+    let windowId;
+    try {
+        // 侧边栏所在窗口不一定是最后聚焦窗口，优先用 getCurrent
+        const currentWindow = await chrome.windows.getCurrent();
+        if (currentWindow && typeof currentWindow.id === 'number') windowId = currentWindow.id;
+    } catch (err) {
+        // 忽略，退回默认窗口
+    }
+
+    let dataUrl;
+    try {
+        dataUrl = windowId === undefined
+            ? await chrome.tabs.captureVisibleTab({ format: 'png' })
+            : await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+    } catch (err) {
+        // 指定窗口失败时退回默认窗口再试一次
+        if (windowId === undefined) throw err;
+        dataUrl = await chrome.tabs.captureVisibleTab({ format: 'png' });
+    }
+
+    if (!dataUrl) throw new Error('empty-capture');
+    return dataUrl;
+}
+
+function decodeQRFromDataUrl(dataUrl) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const naturalWidth = img.naturalWidth || img.width;
+                const naturalHeight = img.naturalHeight || img.height;
+                if (!naturalWidth || !naturalHeight) {
+                    resolve(null);
+                    return;
+                }
+
+                // 超大截图先等比缩到 2200px 内，兼顾识别率和耗时
+                const scale = Math.min(1, 2200 / Math.max(naturalWidth, naturalHeight));
+                const width = Math.max(1, Math.round(naturalWidth * scale));
+                const height = Math.max(1, Math.round(naturalHeight * scale));
+
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                if (!ctx) {
+                    resolve(null);
+                    return;
+                }
+                ctx.drawImage(img, 0, 0, width, height);
+
+                if (typeof jsQR !== 'function') {
+                    reject(new Error('jsQR-missing'));
+                    return;
+                }
+                const pixels = ctx.getImageData(0, 0, width, height);
+                resolve(jsQR(pixels.data, width, height, { inversionAttempts: 'attemptBoth' }));
+            } catch (err) {
+                reject(err);
+            }
+        };
+        img.onerror = () => reject(new Error('image-decode-failed'));
+        img.src = dataUrl;
+    });
+}
+
+// 解析 otpauth://totp/Issuer:account?secret=XXX&issuer=Issuer
+// 返回 { name, key }；Google Authenticator 迁移码返回 { migration: true }；无法识别返回 null
+function parseOtpAuthUri(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+    if (/^otpauth-migration:\/\//i.test(raw)) return { migration: true };
+    if (!/^otpauth:\/\/(totp|hotp)\//i.test(raw)) return null;
+
+    let url;
+    try {
+        url = new URL(raw);
+    } catch (err) {
+        return null;
+    }
+
+    const secret = (url.searchParams.get('secret') || '').replace(/[\s-]+/g, '').toUpperCase();
+    // 密钥只可能是 Base32 字符，顺带过滤掉误扫到的普通网址
+    if (!secret || !/^[A-Z2-7]+=*$/.test(secret)) return null;
+
+    let label = '';
+    try {
+        label = decodeURIComponent(url.pathname.replace(/^\/+/, '')).trim();
+    } catch (err) {
+        label = url.pathname.replace(/^\/+/, '').trim();
+    }
+
+    // 名称优先取 issuer 参数，其次取 label 中冒号前的部分
+    let name = (url.searchParams.get('issuer') || '').trim();
+    if (!name && label) {
+        const colonIndex = label.indexOf(':');
+        name = (colonIndex > 0 ? label.slice(0, colonIndex) : label).trim();
+    }
+    if (!name) name = meowI18n.t('2fa_default_name');
+
+    return { name: name, key: secret };
+}
+
+async function scanQRCodeFromPage() {
+    if (!faScanBtn || faScanBtn.classList.contains('scanning')) return;
+
+    faScanBtn.classList.add('scanning');
+    showToast(meowI18n.t('2fa_scan_scanning'));
+
+    try {
+        const dataUrl = await captureVisibleTabForQR();
+        const qrResult = await decodeQRFromDataUrl(dataUrl);
+
+        if (!qrResult || !qrResult.data) {
+            showToast(meowI18n.t('2fa_scan_not_found'));
+            return;
+        }
+
+        const parsed = parseOtpAuthUri(qrResult.data);
+        if (!parsed) {
+            showToast(meowI18n.t('2fa_scan_invalid'));
+            return;
+        }
+        if (parsed.migration) {
+            showToast(meowI18n.t('2fa_scan_migration'));
+            return;
+        }
+        if (my2faAccounts.some(account => account.key === parsed.key)) {
+            showToast(meowI18n.t('2fa_scan_duplicate'));
+            return;
+        }
+
+        // 复用添加弹窗：填好名称与密钥，由用户确认后保存，避免误扫直接入库
+        open2FAModal(null);
+        faNameInput.value = parsed.name;
+        faKeyInput.value = parsed.key;
+        setTimeout(() => faSaveBtn.focus(), 120);
+        showToast(meowI18n.t('2fa_scan_found'));
+    } catch (err) {
+        console.warn('[2FA] 扫描二维码失败:', err);
+        showToast(meowI18n.t('2fa_scan_failed'));
+    } finally {
+        faScanBtn.classList.remove('scanning');
+    }
+}
+
 function setup2FALogic() {
     if (!faList || !faAddBtn) return;
 
@@ -591,6 +744,11 @@ function setup2FALogic() {
     faAddBtn.addEventListener('click', function() {
         open2FAModal(null);
     });
+
+    // 扫描当前网页二维码
+    if (faScanBtn) {
+        faScanBtn.addEventListener('click', scanQRCodeFromPage);
+    }
 
     // 导入备份按钮
     if (faImportBtn) {

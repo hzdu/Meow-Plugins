@@ -11,7 +11,6 @@ let promptCategories = [
     { id: 'other', name: '通用' }
 ];
 let currentFilter = 'all';
-let editingPromptId = null;
 let myScratchList = [];
 let myReadLaterList = [];
 let myGalleryImages = [];
@@ -77,8 +76,6 @@ const closeFullCatModal = document.getElementById('close-full-cat-modal');
 const fullCatGrid = document.getElementById('full-cat-grid');
 
 const bottomSection = document.querySelector('.bottom-section');
-const inputGroupPrompts = document.getElementById('input-group-prompts');
-const inputGroupScratchpad = document.getElementById('input-group-scratchpad');
 const inputGroupGallery = document.getElementById('input-group-gallery');
 const inputGroupTools = document.getElementById('input-group-tools');
 // 图集批量操作元素
@@ -88,24 +85,18 @@ const galleryBulkDeleteBtn = document.getElementById('gallery-bulk-delete');
 const gallerySelectCountLabel = document.getElementById('gallery-select-count');
 
 // AI 提示词相关
-const categorySelect = document.getElementById('sp-category');
-const titleInput = document.getElementById('sp-title');
-const contentInput = document.getElementById('sp-content');
-const addBtn = document.getElementById('sp-add-btn');
-const cancelBtn = document.getElementById('sp-cancel-btn');
+// 分类下拉框已从底部内嵌表单移到「提示词查看/编辑」弹窗中，新增提示词统一走弹窗
+const categorySelect = document.getElementById('prompt-view-cat-select');
 const filterContainer = document.getElementById('sp-filters');
 const listContainer = document.getElementById('sp-list');
 const emptyState = document.getElementById('sp-empty');
-const promptHeader = document.getElementById('prompt-collapse-header');
-const promptBody = document.getElementById('prompt-collapse-body');
+const promptAddBtn = document.getElementById('prompt-add-btn');
 
 const scratchList = document.getElementById('scratch-list');
 const scratchEmpty = document.getElementById('scratch-empty');
-const scratchInput = document.getElementById('scratch-input');
-const scratchAddBtn = document.getElementById('scratch-add-btn');
+// 新增暂存内容统一走「添加/编辑内容」弹窗（scratch-open-add-btn 打开）
+const scratchOpenAddBtn = document.getElementById('scratch-open-add-btn');
 const scratchClearBtn = document.getElementById('sp-clear-all');
-const scratchHeader = document.getElementById('scratch-collapse-header');
-const scratchBody = document.getElementById('scratch-collapse-body');
 
 const readLaterList = document.getElementById('readlater-list');
 const readLaterEmpty = document.getElementById('readlater-empty');
@@ -188,6 +179,7 @@ const textViewContent = document.getElementById('text-modal-content');
 
 const scratchEditModal = document.getElementById('scratch-edit-modal');
 const closeScratchModalBtn = document.getElementById('close-scratch-modal');
+const scratchModalTitle = document.getElementById('scratch-modal-title');
 const scratchModalInput = document.getElementById('scratch-modal-input');
 const scratchModalSaveBtn = document.getElementById('scratch-modal-save');
 const scratchModalCancelBtn = document.getElementById('scratch-modal-cancel');
@@ -198,6 +190,7 @@ const scratchModalCopyBtn = document.getElementById('scratch-modal-copy');
 const faList = document.getElementById('fa-list');
 const faEmpty = document.getElementById('fa-empty');
 const faAddBtn = document.getElementById('fa-add-btn');
+const faScanBtn = document.getElementById('fa-scan-btn');
 const faModal = document.getElementById('fa-modal');
 const faModalTitle = document.getElementById('fa-modal-title');
 const closeFaModal = document.getElementById('close-fa-modal');
@@ -330,7 +323,7 @@ function showToast(msg) {
     }, 3000);
 }
 
-function copyToClipboard(text, hintElement) {
+function copyToClipboard(text, hintElement, html) {
     const onSuccess = () => {
         showToast(meowI18n.t('msg_copied'));
         if (hintElement) {
@@ -348,19 +341,36 @@ function copyToClipboard(text, hintElement) {
             }
         }
     };
-    navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
-        const textArea = document.createElement("textarea");
-        textArea.value = text;
-        document.body.appendChild(textArea);
-        textArea.select();
+    const writePlain = () => {
+        navigator.clipboard.writeText(text).then(onSuccess).catch(() => {
+            const textArea = document.createElement("textarea");
+            textArea.value = text;
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                onSuccess();
+            } catch (e) {
+                console.error('Copy fallback failed:', e);
+            }
+            document.body.removeChild(textArea);
+        });
+    };
+
+    // 有富文本时同时写 text/html：粘贴到支持富文本的输入框可保留加粗 / 字号 / 颜色
+    if (html && navigator.clipboard && typeof window.ClipboardItem === 'function') {
         try {
-            document.execCommand('copy');
-            onSuccess();
+            const item = new ClipboardItem({
+                'text/plain': new Blob([text], { type: 'text/plain' }),
+                'text/html': new Blob([html], { type: 'text/html' })
+            });
+            navigator.clipboard.write([item]).then(onSuccess).catch(writePlain);
+            return;
         } catch (e) {
-            console.error('Copy fallback failed:', e);
+            // 不支持多格式写入时退回纯文本
         }
-        document.body.removeChild(textArea);
-    });
+    }
+    writePlain();
 }
 
 function formatTime(timestamp) {
@@ -777,7 +787,6 @@ async function initSidepanel() {
     }
 
     try {
-        addPasteHandler(scratchInput);
         addPasteHandler(scratchModalInput);
     } catch (err) {
         console.error("Meow: paste handler setup failed.", err);
@@ -863,7 +872,7 @@ tabBtns.forEach(btn => {
         // 2. 重置底部及批量操作条
         bottomSection.classList.add('hidden');
         galleryControls.classList.add('hidden');
-        [inputGroupPrompts, inputGroupScratchpad, inputGroupGallery, inputGroupTools].forEach(el => el.classList.add('hidden'));
+        [inputGroupGallery, inputGroupTools].forEach(el => { if (el) el.classList.add('hidden'); });
 
         // 如果离开2FA标签，清理定时器
         if (target !== '2fa') {
@@ -878,14 +887,10 @@ tabBtns.forEach(btn => {
             viewPrompts.classList.remove('hidden');
             filterSection.parentElement.classList.remove('hidden');
             searchGroupPrompts.classList.remove('hidden');
-            bottomSection.classList.remove('hidden');
-            inputGroupPrompts.classList.remove('hidden');
         } else if (target === 'scratchpad') {
             viewScratchpad.classList.remove('hidden');
             toolsSection.classList.remove('hidden');
             searchGroupScratch.classList.remove('hidden');
-            bottomSection.classList.remove('hidden');
-            inputGroupScratchpad.classList.remove('hidden');
         } else if (target === 'readlater') {
             viewReadLater.classList.remove('hidden');
             readLaterTools.classList.remove('hidden');
@@ -1011,16 +1016,14 @@ document.addEventListener('keydown', function(e) {
         const isInputFocus = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.getAttribute('contenteditable') === 'true');
         if (isInputFocus) return;
 
-        const targetBody = !viewPrompts.classList.contains('hidden') ? promptBody : (!viewScratchpad.classList.contains('hidden') ? scratchBody : null), targetHeader = !viewPrompts.classList.contains('hidden') ? promptHeader : (!viewScratchpad.classList.contains('hidden') ? scratchHeader : null);
-        if (targetBody && targetHeader) {
-            e.preventDefault();
+        const onScratchpad = !viewScratchpad.classList.contains('hidden');
+        if (onScratchpad) {
             if (isUp) {
-                targetBody.classList.add('expanded'); targetHeader.classList.add('active');
-                const input = targetBody.querySelector('input, textarea, .rich-input');
-                if (input) input.focus();
-            } else {
-                targetBody.classList.remove('expanded'); targetHeader.classList.remove('active');
-                document.activeElement.blur();
+                e.preventDefault();
+                if (typeof openScratchCreateModal === 'function') openScratchCreateModal();
+            } else if (scratchEditModal && !scratchEditModal.classList.contains('hidden')) {
+                e.preventDefault();
+                if (typeof closeScratchEditModal === 'function') closeScratchEditModal();
             }
         }
     }

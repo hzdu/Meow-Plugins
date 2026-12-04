@@ -204,7 +204,7 @@ function createDayCell(dayNum, isInactive, isToday = false) {
             const val = parseFloat(f.amount) || 0;
             if (f.type === 'income') dailyIncome += val;
             else if (f.type === 'loan' && !f.fromDepositId) dailyIncome += val;
-            else if (f.type === 'deposit') { /* 存款不计入支出 */ }
+            else if (f.type === 'deposit' || f.type === 'opening') { /* 存款/期初划入不计入支出 */ }
             else dailyExpense += val;
         });
         
@@ -847,9 +847,9 @@ function showFinanceDetails(dateKey) {
         html += `<div class="fin-empty-state">暂无收支记录</div>`;
     } else {
         fins.forEach((f, index) => {
-            const amountClass = f.type === 'income' ? 'income' : f.type === 'deposit' ? 'deposit' : 'expense';
-            const sign = (f.type === 'income' || f.type === 'loan') ? '+' : '-';
-            const typeLabel = f.type === 'income' ? '收入' : f.type === 'deposit' ? '存款' : f.type === 'loan' ? '借款' : '支出';
+            const amountClass = (f.type === 'income') ? 'income' : (f.type === 'deposit' || f.type === 'opening') ? 'deposit' : 'expense';
+            const sign = (f.type === 'income' || f.type === 'loan' || f.type === 'opening') ? '+' : '-';
+            const typeLabel = f.type === 'income' ? '收入' : f.type === 'opening' ? '期初划入' : f.type === 'deposit' ? '存款' : f.type === 'loan' ? '借款' : '支出';
             html += `
                 <div class="fin-detail-item">
                     <div class="fin-detail-left">

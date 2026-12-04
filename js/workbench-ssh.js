@@ -12,6 +12,16 @@
     var UI_KEY = 'meow_ssh_ui_v1';
     var BRIDGE_KEY = 'meow_ssh_bridge_v1';
 
+    var SIDEBAR_VIEWS = ['servers', 'files', 'commands'];
+    var PANEL_KEYS = ['servers', 'files', 'commands'];
+    var PANEL_NAMES = { servers: '服务器', files: '远程文件', commands: '常用命令' };
+    var SIDEBAR_DOCKS = ['left', 'right', 'top', 'bottom'];
+    var DOCK_DEFAULT_SIZE = { left: 280, right: 280, top: 280, bottom: 280 };
+    var DOCK_MIN_SIZE = { left: 200, right: 200, top: 180, bottom: 180 };
+    var DOCK_MAX_SIZE = { left: 520, right: 520, top: 480, bottom: 480 };
+    var TERMINAL_MIN_WIDTH = 360;
+    var TERMINAL_MIN_HEIGHT = 260;
+
     var HAS_CHROME_STORAGE = false;
     try {
         HAS_CHROME_STORAGE = !!(window.chrome && chrome.storage && chrome.storage.local);
@@ -24,10 +34,26 @@
     // ======================================================================
 
     var state = null;
-    var ui = { collapsed: {}, cmdCollapsed: {}, search: '' };
+    var ui = {
+        collapsed: {},
+        cmdCollapsed: {},
+        search: '',
+        panels: {
+            servers: { open: true, dock: 'left' },
+            files: { open: false, dock: 'left' },
+            commands: { open: false, dock: 'left' }
+        },
+        dockSizes: { left: 280, right: 280, top: 280, bottom: 280 },
+        sidebarCollapsed: false
+    };
     var commandSearch = '';
     var dragState = null;
+    var sidebarDrag = null;
+    var dockDrag = null;
+    var layoutResizeObserver = null;
     var suppressCommandClickUntil = 0;
+    var suppressActivityClickUntil = 0;
+    var suppressActivityClickKey = '';
     var bridge = { url: 'ws://127.0.0.1:8765', token: '', status: 'unknown' };
 
     var sessions = [];
@@ -136,6 +162,581 @@
         var payload = {};
         payload[UI_KEY] = ui;
         storageSet(payload);
+    }
+
+    // ======================================================================
+    // VS Code 风格多面板：独立开关 / 四边停靠 / 分区尺寸 / 折叠
+    // ======================================================================
+
+    function readLayoutMetric(name, fallback) {
+        var layout = $('ssh-layout');
+        if (!layout) return fallback;
+        var value = parseFloat(getComputedStyle(layout).getPropertyValue(name));
+        return isFinite(value) ? value : fallback;
+    }
+
+    function panelState(key) {
+        return ui.panels && ui.panels[key] ? ui.panels[key] : null;
+    }
+
+    function panelElement(key) {
+        if (key === 'servers') return $('ssh-sidebar');
+        if (key === 'files') return $('ssh-files-panel');
+        if (key === 'commands') return $('ssh-commands');
+        return null;
+    }
+
+    function dockElement(dock) {
+        return $('ssh-dock-' + dock);
+    }
+
+    function isDockVisible(dock) {
+        return PANEL_KEYS.some(function (key) {
+            var panel = panelState(key);
+            return !!(panel && panel.open && !ui.sidebarCollapsed && panel.dock === dock);
+        });
+    }
+
+    function isDockAssigned(dock) {
+        return PANEL_KEYS.some(function (key) {
+            var panel = panelState(key);
+            return !!(panel && panel.dock === dock);
+        });
+    }
+
+    function currentDockSize(dock) {
+        var sizes = ui.dockSizes || {};
+        var value = Number(sizes[dock]);
+        return isFinite(value) && value > 0 ? value : DOCK_DEFAULT_SIZE[dock];
+    }
+
+    function workspaceMetrics() {
+        var workspace = $('ssh-workspace');
+        var width = workspace && workspace.clientWidth > 0
+            ? workspace.clientWidth
+            : Math.max(0, window.innerWidth - 54);
+        var height = workspace && workspace.clientHeight > 0
+            ? workspace.clientHeight
+            : Math.max(0, window.innerHeight - 140);
+        return { width: width, height: height };
+    }
+
+    function clampDockSize(dock, size) {
+        var isWidth = dock === 'left' || dock === 'right';
+        var other = dock === 'left' ? 'right'
+            : dock === 'right' ? 'left'
+                : dock === 'top' ? 'bottom' : 'top';
+        var gap = readLayoutMetric('--ssh-gap', 10) || 10;
+        var metrics = workspaceMetrics();
+        var total = isWidth ? metrics.width : metrics.height;
+        var otherVisible = isDockVisible(other);
+        var otherSize = otherVisible ? currentDockSize(other) : 0;
+        var gaps = gap * (otherVisible ? 2 : 1);
+        var room = total - otherSize - gaps - (isWidth ? TERMINAL_MIN_WIDTH : TERMINAL_MIN_HEIGHT);
+        var min = DOCK_MIN_SIZE[dock];
+        var max = Math.min(DOCK_MAX_SIZE[dock], Math.max(min, room));
+        return Math.round(Math.min(max, Math.max(min, Number(size) || DOCK_DEFAULT_SIZE[dock])));
+    }
+
+    function setDockSize(dock, size, persist) {
+        if (SIDEBAR_DOCKS.indexOf(dock) < 0) return;
+        var next = clampDockSize(dock, size);
+        var layout = $('ssh-layout');
+        if (layout) {
+            var isWidth = dock === 'left' || dock === 'right';
+            layout.style.setProperty('--ssh-' + dock + '-' + (isWidth ? 'width' : 'height'), next + 'px');
+        }
+        if (!ui.dockSizes) ui.dockSizes = {};
+        ui.dockSizes[dock] = next;
+        updatePanelDensity();
+        if (persist) saveUi();
+        return next;
+    }
+
+    function fitDockSizes(persist) {
+        var gap = readLayoutMetric('--ssh-gap', 10) || 10;
+        var metrics = workspaceMetrics();
+        var changed = false;
+
+        function fitPair(first, second, total, minSize, terminalMin) {
+            var firstOpen = isDockVisible(first);
+            var secondOpen = isDockVisible(second);
+            var firstSize = currentDockSize(first);
+            var secondSize = currentDockSize(second);
+            var gaps = gap * ((firstOpen ? 1 : 0) + (secondOpen ? 1 : 0));
+            var room = total - gaps - terminalMin;
+            var nextFirst = firstSize;
+            var nextSecond = secondSize;
+
+            if (firstOpen && secondOpen) {
+                if (nextFirst + nextSecond > room) {
+                    if (room <= minSize * 2) {
+                        nextFirst = minSize;
+                        nextSecond = minSize;
+                    } else {
+                        var scale = room / (nextFirst + nextSecond);
+                        nextFirst = Math.max(minSize, Math.round(nextFirst * scale));
+                        nextSecond = Math.max(minSize, room - nextFirst);
+                        if (nextFirst + nextSecond > room) {
+                            nextFirst = Math.max(minSize, room - minSize);
+                            nextSecond = minSize;
+                        }
+                    }
+                }
+            } else if (firstOpen) {
+                nextFirst = Math.min(nextFirst, Math.max(minSize, room));
+            } else if (secondOpen) {
+                nextSecond = Math.min(nextSecond, Math.max(minSize, room));
+            }
+
+            nextFirst = Math.min(DOCK_MAX_SIZE[first], Math.max(minSize, nextFirst));
+            nextSecond = Math.min(DOCK_MAX_SIZE[second], Math.max(minSize, nextSecond));
+            if (nextFirst !== firstSize) {
+                if (!ui.dockSizes) ui.dockSizes = {};
+                ui.dockSizes[first] = nextFirst;
+                changed = true;
+            }
+            if (nextSecond !== secondSize) {
+                if (!ui.dockSizes) ui.dockSizes = {};
+                ui.dockSizes[second] = nextSecond;
+                changed = true;
+            }
+        }
+
+        fitPair('left', 'right', metrics.width, DOCK_MIN_SIZE.left, TERMINAL_MIN_WIDTH);
+        fitPair('top', 'bottom', metrics.height, DOCK_MIN_SIZE.top, TERMINAL_MIN_HEIGHT);
+
+        var layout = $('ssh-layout');
+        if (layout) {
+            SIDEBAR_DOCKS.forEach(function (dock) {
+                var isWidth = dock === 'left' || dock === 'right';
+                layout.style.setProperty(
+                    '--ssh-' + dock + '-' + (isWidth ? 'width' : 'height'),
+                    currentDockSize(dock) + 'px'
+                );
+            });
+        }
+        if (persist && changed) saveUi();
+        return changed;
+    }
+
+    function updateActivityButtons() {
+        Array.prototype.forEach.call(document.querySelectorAll('#ssh-layout .activity-btn[data-view]'), function (btn) {
+            var key = btn.getAttribute('data-view');
+            var panel = panelState(key);
+            var active = !ui.sidebarCollapsed && !!(panel && panel.open);
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+
+        var filesBtn = $('btn-terminal-files');
+        if (filesBtn) {
+            var filesPanel = panelState('files');
+            var filesActive = !ui.sidebarCollapsed && !!(filesPanel && filesPanel.open);
+            filesBtn.classList.toggle('active', filesActive);
+            filesBtn.setAttribute('aria-pressed', filesActive ? 'true' : 'false');
+        }
+
+        var cmdBtn = $('btn-toggle-commands');
+        if (cmdBtn) {
+            var cmdPanel = panelState('commands');
+            var cmdActive = !ui.sidebarCollapsed && !!(cmdPanel && cmdPanel.open);
+            cmdBtn.classList.toggle('active', cmdActive);
+            cmdBtn.setAttribute('aria-pressed', cmdActive ? 'true' : 'false');
+        }
+    }
+
+    function updateSidebarCollapseButton() {
+        var btn = $('btn-ssh-sidebar-collapse');
+        if (!btn) return;
+        var collapsed = !!ui.sidebarCollapsed;
+        btn.title = (collapsed ? '展开侧栏' : '折叠全部侧栏') + '（Ctrl+B）';
+        btn.setAttribute('aria-label', collapsed ? '展开侧栏' : '折叠全部侧栏');
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        btn.innerHTML = '<i class="fa-regular ' + (collapsed ? 'fa-angles-right' : 'fa-angles-left') + '"></i>';
+    }
+
+    function syncActivityRail() {
+        var leftRail = $('ssh-activitybar');
+        var rightRail = $('ssh-activitybar-right');
+        var topRail = $('ssh-dock-rail-top');
+        var bottomRail = $('ssh-dock-rail-bottom');
+        if (!leftRail) return;
+
+        var leftSpacer = leftRail.querySelector('.activity-spacer');
+        var rightSpacer = rightRail ? rightRail.querySelector('.activity-spacer') : null;
+        var rails = { left: leftRail, right: rightRail, top: topRail, bottom: bottomRail };
+        var spacers = { left: leftSpacer, right: rightSpacer, top: null, bottom: null };
+        var assigned = { left: false, right: false, top: false, bottom: false };
+
+        PANEL_KEYS.forEach(function (key) {
+            var btn = document.querySelector('#ssh-layout .activity-btn[data-view="' + key + '"]');
+            if (!btn) return;
+            var panel = panelState(key);
+            var dock = panel && SIDEBAR_DOCKS.indexOf(panel.dock) >= 0 ? panel.dock : 'left';
+            var target = rails[dock] || leftRail;
+            var spacer = spacers[dock];
+
+            btn.setAttribute('data-dock', dock);
+            btn.hidden = false;
+            if (btn.parentNode !== target) {
+                if (spacer && spacer.parentNode === target) target.insertBefore(btn, spacer);
+                else target.appendChild(btn);
+            }
+            assigned[dock] = true;
+        });
+
+        if (rightRail) rightRail.hidden = !assigned.right || !!ui.sidebarCollapsed;
+        if (topRail) topRail.hidden = !assigned.top || !!ui.sidebarCollapsed;
+        if (bottomRail) bottomRail.hidden = !assigned.bottom || !!ui.sidebarCollapsed;
+    }
+
+    function syncPanelLayout() {
+        var containers = {
+            left: dockElement('left'),
+            right: dockElement('right'),
+            top: dockElement('top'),
+            bottom: dockElement('bottom')
+        };
+
+        PANEL_KEYS.forEach(function (key) {
+            var panel = panelElement(key);
+            var state = panelState(key);
+            if (!panel || !state) return;
+            var dock = SIDEBAR_DOCKS.indexOf(state.dock) >= 0 ? state.dock : 'left';
+            state.dock = dock;
+            var container = containers[dock];
+            if (container && panel.parentNode !== container) container.appendChild(panel);
+            panel.setAttribute('data-panel', key);
+            panel.setAttribute('data-dock', dock);
+            var visible = !!state.open && !ui.sidebarCollapsed;
+            panel.hidden = !visible;
+            panel.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        });
+
+        SIDEBAR_DOCKS.forEach(function (dock) {
+            var container = containers[dock];
+            if (!container) return;
+            var visible = isDockVisible(dock);
+            var assigned = isDockAssigned(dock);
+            var show = (dock === 'top' || dock === 'bottom')
+                ? assigned && !ui.sidebarCollapsed
+                : visible;
+            container.hidden = !show;
+            container.classList.toggle('dock-empty', show && !visible);
+            container.setAttribute('data-dock', dock);
+        });
+
+        syncActivityRail();
+        updateActivityButtons();
+        updateSidebarCollapseButton();
+        fitDockSizes(false);
+        updatePanelDensity();
+
+        if (files) {
+            var filesPanel = panelState('files');
+            files.open = !!(filesPanel && filesPanel.open && !ui.sidebarCollapsed);
+        }
+    }
+
+    function updatePanelDensity() {
+        PANEL_KEYS.forEach(function (key) {
+            var panel = panelElement(key);
+            if (!panel) return;
+            var compact = !panel.hidden && panel.clientHeight > 0 && panel.clientHeight < 340;
+            panel.classList.toggle('panel-compact', compact);
+        });
+    }
+
+    function setSidebarCollapsed(collapsed, options) {
+        var opts = options || {};
+        var next = !!collapsed;
+        var changed = ui.sidebarCollapsed !== next;
+        ui.sidebarCollapsed = next;
+
+        if (!next && !PANEL_KEYS.some(function (key) {
+            var panel = panelState(key);
+            return !!(panel && panel.open);
+        })) {
+            var first = panelState('servers');
+            if (first) first.open = true;
+        }
+
+        syncPanelLayout();
+        if (!opts.skipSave && changed) saveUi();
+        if (!next && files && panelState('files') && panelState('files').open) {
+            syncFileBrowser(files, true);
+        }
+    }
+
+    function setPanelOpen(key, open, options) {
+        var opts = options || {};
+        var panel = panelState(key);
+        if (!panel) return;
+        var next = !!open;
+        var changed = panel.open !== next || (next && ui.sidebarCollapsed);
+        panel.open = next;
+        if (next && ui.sidebarCollapsed) ui.sidebarCollapsed = false;
+        syncPanelLayout();
+        if (next && key === 'files' && files) syncFileBrowser(files, true);
+        if (!opts.skipSave && changed) saveUi();
+    }
+
+    function togglePanel(key) {
+        var panel = panelState(key);
+        if (!panel) return;
+        if (ui.sidebarCollapsed) {
+            ui.sidebarCollapsed = false;
+            panel.open = true;
+            syncPanelLayout();
+            if (files && panelState('files') && panelState('files').open) syncFileBrowser(files, true);
+            saveUi();
+            return;
+        }
+        setPanelOpen(key, !panel.open);
+    }
+
+    function setSidebarView(nextView, options) {
+        var opts = options || {};
+        if (SIDEBAR_VIEWS.indexOf(nextView) < 0) nextView = 'servers';
+        PANEL_KEYS.forEach(function (key) {
+            var panel = panelState(key);
+            if (panel) panel.open = key === nextView;
+        });
+        ui.sidebarCollapsed = false;
+        syncPanelLayout();
+        if (nextView === 'files' && files) syncFileBrowser(files, true);
+        if (!opts.skipSave) saveUi();
+    }
+
+    function setPanelDock(key, dock, persist) {
+        var panel = panelState(key);
+        if (!panel || SIDEBAR_DOCKS.indexOf(dock) < 0) return;
+        panel.dock = dock;
+        panel.open = true;
+        ui.sidebarCollapsed = false;
+        syncPanelLayout();
+        if (key === 'files' && files) syncFileBrowser(files, true);
+        if (persist) saveUi();
+    }
+
+    function initDockResizers() {
+        Array.prototype.forEach.call(document.querySelectorAll('.ssh-dock .ssh-resizer'), function (resizer) {
+            var dock = resizer.getAttribute('data-resize');
+            if (SIDEBAR_DOCKS.indexOf(dock) < 0) return;
+            var isWidth = dock === 'left' || dock === 'right';
+
+            resizer.addEventListener('pointerdown', function (e) {
+                if (e.button !== 0) return;
+                sidebarDrag = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    startSize: currentDockSize(dock),
+                    vertical: isWidth,
+                    dock: dock
+                };
+                resizer.classList.add('dragging');
+                document.body.classList.add(isWidth ? 'ssh-resizing' : 'ssh-resizing-y');
+                try { resizer.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+                e.preventDefault();
+            });
+
+            resizer.addEventListener('pointermove', function (e) {
+                if (!sidebarDrag || e.pointerId !== sidebarDrag.pointerId) return;
+                var delta = isWidth
+                    ? (e.clientX - sidebarDrag.startX) * (dock === 'right' ? -1 : 1)
+                    : (e.clientY - sidebarDrag.startY) * (dock === 'bottom' ? -1 : 1);
+                setDockSize(dock, sidebarDrag.startSize + delta, false);
+                e.preventDefault();
+            });
+
+            function endDockResize(e) {
+                if (!sidebarDrag) return;
+                if (e && e.pointerId != null && e.pointerId !== sidebarDrag.pointerId) return;
+                sidebarDrag = null;
+                resizer.classList.remove('dragging');
+                document.body.classList.remove('ssh-resizing', 'ssh-resizing-y');
+                saveUi();
+            }
+
+            resizer.addEventListener('pointerup', endDockResize);
+            resizer.addEventListener('pointercancel', endDockResize);
+            resizer.addEventListener('lostpointercapture', function () { endDockResize(); });
+
+            resizer.addEventListener('dblclick', function () {
+                setDockSize(dock, DOCK_DEFAULT_SIZE[dock], true);
+            });
+
+            resizer.addEventListener('keydown', function (e) {
+                var step = e.shiftKey ? 32 : 8;
+                var size = currentDockSize(dock);
+                var next = null;
+
+                if (isWidth) {
+                    if (e.key === 'ArrowLeft') next = size + (dock === 'right' ? step : -step);
+                    else if (e.key === 'ArrowRight') next = size + (dock === 'right' ? -step : step);
+                } else {
+                    if (e.key === 'ArrowUp') next = size + (dock === 'bottom' ? step : -step);
+                    else if (e.key === 'ArrowDown') next = size + (dock === 'bottom' ? -step : step);
+                }
+                if (e.key === 'Home') next = DOCK_MIN_SIZE[dock];
+                else if (e.key === 'End') next = DOCK_MAX_SIZE[dock];
+                if (next === null) return;
+                e.preventDefault();
+                setDockSize(dock, next, true);
+            });
+        });
+
+        window.addEventListener('resize', function () {
+            fitDockSizes(false);
+            updatePanelDensity();
+        });
+
+        if (typeof ResizeObserver === 'function') {
+            var workspace = $('ssh-workspace');
+            if (workspace) {
+                layoutResizeObserver = new ResizeObserver(function () {
+                    fitDockSizes(false);
+                    updatePanelDensity();
+                });
+                layoutResizeObserver.observe(workspace);
+            }
+        }
+    }
+
+    // 拖动各面板标题栏，把该面板停靠到上 / 下 / 左 / 右边缘
+    function initPanelDock() {
+        var layout = $('ssh-layout');
+        var preview = $('ssh-dock-preview');
+        var label = $('ssh-dock-preview-label');
+        if (!layout || !preview) return;
+
+        var dockLabels = { left: '停靠到左侧', right: '停靠到右侧', top: '停靠到上方', bottom: '停靠到下方' };
+
+        function showPreview(dock, key) {
+            preview.classList.remove('hidden', 'dock-left', 'dock-right', 'dock-top', 'dock-bottom');
+            preview.classList.add('dock-' + dock);
+            preview.setAttribute('data-dock', dock);
+            if (label) {
+                label.textContent = (PANEL_NAMES[key] || '面板') + ' · ' + (dockLabels[dock] || '停靠');
+            }
+        }
+
+        function hidePreview() {
+            preview.classList.add('hidden');
+            preview.classList.remove('dock-left', 'dock-right', 'dock-top', 'dock-bottom');
+            preview.removeAttribute('data-dock');
+        }
+
+        function resolveDock(clientX, clientY) {
+            var rect = layout.getBoundingClientRect();
+            if (!rect.width || !rect.height) return null;
+            if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+
+            var edges = [
+                { dock: 'left', value: (clientX - rect.left) / rect.width },
+                { dock: 'right', value: (rect.right - clientX) / rect.width },
+                { dock: 'top', value: (clientY - rect.top) / rect.height },
+                { dock: 'bottom', value: (rect.bottom - clientY) / rect.height }
+            ];
+            edges.sort(function (a, b) { return a.value - b.value; });
+            return edges[0].value <= 0.3 ? edges[0].dock : null;
+        }
+
+        layout.addEventListener('pointerdown', function (e) {
+            if (e.button !== 0) return;
+            var head = e.target && e.target.closest ? e.target.closest('.pane-head') : null;
+            var panel = head && head.closest ? head.closest('[data-panel]') : null;
+            if (!head || !panel || !layout.contains(head)) return;
+            if (e.target.closest('button, input, select, textarea, a')) return;
+            dockDrag = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                active: false,
+                dock: null,
+                panelKey: panel.getAttribute('data-panel')
+            };
+            e.preventDefault();
+        });
+
+        document.addEventListener('pointermove', function (e) {
+            if (!dockDrag || e.pointerId !== dockDrag.pointerId) return;
+            var dx = e.clientX - dockDrag.startX;
+            var dy = e.clientY - dockDrag.startY;
+            if (!dockDrag.active && Math.sqrt(dx * dx + dy * dy) < 6) return;
+
+            if (!dockDrag.active) {
+                dockDrag.active = true;
+                document.body.classList.add('ssh-docking');
+            }
+
+            dockDrag.dock = resolveDock(e.clientX, e.clientY);
+            if (dockDrag.dock) showPreview(dockDrag.dock, dockDrag.panelKey);
+            else hidePreview();
+            e.preventDefault();
+        });
+
+        function endPanelDock(e) {
+            if (!dockDrag) return;
+            if (e && e.pointerId != null && e.pointerId !== dockDrag.pointerId) return;
+            var dock = dockDrag.active ? dockDrag.dock : null;
+            var key = dockDrag.panelKey;
+            var wasActive = !!dockDrag.active;
+            dockDrag = null;
+            document.body.classList.remove('ssh-docking');
+            hidePreview();
+            if (wasActive) {
+                suppressActivityClickKey = key;
+                suppressActivityClickUntil = Date.now() + 350;
+            }
+            if (dock) setPanelDock(key, dock, true);
+        }
+
+        document.addEventListener('pointerup', endPanelDock);
+        document.addEventListener('pointercancel', endPanelDock);
+        window.addEventListener('blur', function () {
+            if (!dockDrag) return;
+            if (dockDrag.active) {
+                suppressActivityClickKey = dockDrag.panelKey;
+                suppressActivityClickUntil = Date.now() + 350;
+            }
+            dockDrag = null;
+            document.body.classList.remove('ssh-docking');
+            hidePreview();
+        });
+
+        document.addEventListener('keydown', function (e) {
+            if (!dockDrag || e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (dockDrag.active) {
+                suppressActivityClickKey = dockDrag.panelKey;
+                suppressActivityClickUntil = Date.now() + 350;
+            }
+            dockDrag = null;
+            document.body.classList.remove('ssh-docking');
+            hidePreview();
+        }, true);
+
+        // 活动栏图标也可以直接拖到目标边缘，先打开面板不再是前置条件
+        Array.prototype.forEach.call(document.querySelectorAll('#ssh-layout .activity-btn[data-view]'), function (btn) {
+            btn.addEventListener('pointerdown', function (e) {
+                if (e.button !== 0 || dockDrag) return;
+                var key = btn.getAttribute('data-view');
+                if (PANEL_KEYS.indexOf(key) < 0) return;
+                dockDrag = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    active: false,
+                    dock: null,
+                    panelKey: key,
+                    fromActivity: true
+                };
+            });
+        });
     }
 
     function saveBridge() {
@@ -413,6 +1014,10 @@
         list.innerHTML = '';
 
         if (els.serverCount) els.serverCount.textContent = String(state.servers.length);
+        if (els.serverBadge) {
+            els.serverBadge.textContent = String(state.servers.length);
+            els.serverBadge.classList.toggle('hidden', !state.servers.length);
+        }
 
         if (!state.servers.length) {
             list.appendChild(buildServerListEmpty());
@@ -2095,7 +2700,7 @@
     var FILE_DOWNLOAD_LIMIT = 200 * 1024 * 1024;
 
     var FILE_BROWSER_TEMPLATE = [
-        '<div class="pane-head files-head">',
+        '<div class="pane-head files-head" title="拖动标题栏可停靠到上 / 下 / 左 / 右边缘">',
         '  <div class="pane-title">',
         '    <i class="fa-solid fa-folder-open"></i>',
         '    <span class="files-title">远程文件</span>',
@@ -2321,6 +2926,12 @@
             up: body.querySelector('.files-act-up'),
             close: body.querySelector('.files-act-close')
         };
+
+        if (browser.els.head) {
+            browser.els.head.title = browser.docked
+                ? '拖动标题栏可停靠到上 / 下 / 左 / 右边缘'
+                : '拖动标题栏移动窗口';
+        }
 
         bindFileBrowser(browser);
         if (!browser.docked && browser.els.close) {
@@ -2705,19 +3316,8 @@
 
     function toggleFilesPanel(force) {
         if (!files) return;
-        var open = typeof force === 'boolean' ? force : !files.open;
-        files.open = open;
-
-        var layout = $('ssh-layout');
-        if (layout) layout.classList.toggle('files-open', open);
-
-        var btn = $('btn-terminal-files');
-        if (btn) {
-            btn.classList.toggle('active', open);
-            btn.setAttribute('aria-pressed', open ? 'true' : 'false');
-        }
-
-        if (open) syncFileBrowser(files, true);
+        if (typeof force === 'boolean') setPanelOpen('files', force);
+        else togglePanel('files');
     }
 
     function initFileBrowsers() {
@@ -2754,7 +3354,7 @@
         var height = Math.min(580, Math.max(360, Math.round(window.innerHeight * 0.62)));
         var offset = fileBrowsers.filter(function (item) { return !item.docked; }).length;
         // 停靠面板打开时给右侧留出位置，避免新窗口一打开就盖住文件面板。
-        var reserved = (files && files.open && window.innerWidth > 1150) ? 320 : 24;
+        var reserved = (files && files.open && !ui.sidebarCollapsed && window.innerWidth > 1150) ? 320 : 24;
         var left = Math.max(12, window.innerWidth - width - reserved - offset * 26);
         var top = Math.max(12, 92 + offset * 28);
 
@@ -3896,6 +4496,7 @@
     function cacheEls() {
         els.serverList = $('ssh-server-list');
         els.serverCount = $('ssh-server-count');
+        els.serverBadge = $('ssh-activity-server-badge');
         els.commandList = $('ssh-command-list');
         els.commandCount = $('ssh-command-count');
         els.terminalTabs = $('terminal-tabs');
@@ -4142,12 +4743,33 @@
         if (bridgeCancel) bridgeCancel.addEventListener('click', function () { closeModal('ssh-bridge-modal'); });
 
         var toggleCommands = $('btn-toggle-commands');
-        var layout = $('ssh-layout');
-        if (toggleCommands && layout) {
+        if (toggleCommands) {
             toggleCommands.addEventListener('click', function () {
-                layout.classList.toggle('commands-open');
+                togglePanel('commands');
             });
         }
+
+        var collapseBtn = $('btn-ssh-sidebar-collapse');
+        if (collapseBtn) {
+            collapseBtn.addEventListener('click', function () {
+                setSidebarCollapsed(!ui.sidebarCollapsed);
+            });
+        }
+
+        Array.prototype.forEach.call(document.querySelectorAll('#ssh-layout [data-view]'), function (btn) {
+            btn.addEventListener('click', function (e) {
+                var key = btn.getAttribute('data-view');
+                if (Date.now() < suppressActivityClickUntil && key === suppressActivityClickKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+                togglePanel(key);
+            });
+        });
+
+        initDockResizers();
+        initPanelDock();
 
         var emptyAdd = $('btn-empty-add-server');
         if (emptyAdd) emptyAdd.addEventListener('click', function () { openServerModal(null, null); });
@@ -4209,11 +4831,22 @@
         bindModalEnter('ssh-cmd-modal', saveCommand, 'textarea, select, button');
 
         document.addEventListener('keydown', function (e) {
+            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+            if (dockDrag) return;
+            if (e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"], .xterm')) return;
+            var key = String(e.key || '').toLowerCase();
+            if (key === 'b') {
+                e.preventDefault();
+                setSidebarCollapsed(!ui.sidebarCollapsed);
+            } else if (e.shiftKey && key === 'e') {
+                e.preventDefault();
+                togglePanel('servers');
+            }
+        });
+
+        document.addEventListener('keydown', function (e) {
             if (e.key !== 'Escape') return;
             if (document.querySelector('.meow-confirm-overlay')) return;
-
-            var layout = $('ssh-layout');
-            if (layout) layout.classList.remove('commands-open');
 
             ['ssh-server-modal', 'ssh-connect-modal', 'ssh-bridge-modal', 'ssh-cmd-modal', 'ssh-xshell-modal', 'ssh-file-editor-modal', 'glass-prompt-modal'].forEach(function (id) {
                 var modal = $(id);
@@ -4230,22 +4863,60 @@
         });
     }
 
+    function normalizeUi(savedUi) {
+        savedUi = savedUi && typeof savedUi === 'object' ? savedUi : {};
+        var panels = {};
+        var hasPanels = savedUi.panels && typeof savedUi.panels === 'object';
+        var legacyView = SIDEBAR_VIEWS.indexOf(savedUi.sidebarView) >= 0 ? savedUi.sidebarView : 'servers';
+        var legacyDock = SIDEBAR_DOCKS.indexOf(savedUi.sidebarDock) >= 0 ? savedUi.sidebarDock : 'left';
+
+        PANEL_KEYS.forEach(function (key) {
+            var saved = hasPanels && savedUi.panels[key] && typeof savedUi.panels[key] === 'object'
+                ? savedUi.panels[key]
+                : null;
+            panels[key] = {
+                open: saved ? !!saved.open : key === legacyView,
+                dock: SIDEBAR_DOCKS.indexOf(saved && saved.dock) >= 0 ? saved.dock : legacyDock
+            };
+        });
+
+        function validSize(value, fallback) {
+            var number = Number(value);
+            return isFinite(number) && number > 0 ? number : fallback;
+        }
+
+        var sizes = savedUi.dockSizes && typeof savedUi.dockSizes === 'object' ? savedUi.dockSizes : {};
+        var legacyWidth = validSize(savedUi.sidebarWidth, DOCK_DEFAULT_SIZE.left);
+        var legacyHeight = validSize(savedUi.sidebarHeight, DOCK_DEFAULT_SIZE.top);
+        var leftFallback = legacyDock === 'left' ? legacyWidth : DOCK_DEFAULT_SIZE.left;
+        var rightFallback = legacyDock === 'right' ? legacyWidth : DOCK_DEFAULT_SIZE.right;
+        var topFallback = legacyDock === 'top' ? legacyHeight : DOCK_DEFAULT_SIZE.top;
+        var bottomFallback = legacyDock === 'bottom' ? legacyHeight : DOCK_DEFAULT_SIZE.bottom;
+
+        return {
+            collapsed: (savedUi.collapsed && typeof savedUi.collapsed === 'object')
+                ? savedUi.collapsed : {},
+            cmdCollapsed: (savedUi.cmdCollapsed && typeof savedUi.cmdCollapsed === 'object')
+                ? savedUi.cmdCollapsed : {},
+            search: typeof savedUi.search === 'string' ? savedUi.search : '',
+            panels: panels,
+            dockSizes: {
+                left: validSize(sizes.left, leftFallback),
+                right: validSize(sizes.right, rightFallback),
+                top: validSize(sizes.top, topFallback),
+                bottom: validSize(sizes.bottom, bottomFallback)
+            },
+            sidebarCollapsed: !!savedUi.sidebarCollapsed
+        };
+    }
+
     function init() {
         cacheEls();
 
         storageGet([STORE_KEY, UI_KEY, BRIDGE_KEY]).then(function (data) {
             var raw = data[STORE_KEY];
             state = normalizeData(raw);
-
-            if (data[UI_KEY] && typeof data[UI_KEY] === 'object') {
-                ui = {
-                    collapsed: (data[UI_KEY].collapsed && typeof data[UI_KEY].collapsed === 'object')
-                        ? data[UI_KEY].collapsed : {},
-                    cmdCollapsed: (data[UI_KEY].cmdCollapsed && typeof data[UI_KEY].cmdCollapsed === 'object')
-                        ? data[UI_KEY].cmdCollapsed : {},
-                    search: typeof data[UI_KEY].search === 'string' ? data[UI_KEY].search : ''
-                };
-            }
+            ui = normalizeUi(data[UI_KEY]);
 
             var savedBridge = data[BRIDGE_KEY];
             if (savedBridge && typeof savedBridge === 'object') {
@@ -4257,6 +4928,14 @@
             if (!raw) saveState(true);
 
             bindStatic();
+
+            SIDEBAR_DOCKS.forEach(function (dock) {
+                setDockSize(dock, ui.dockSizes[dock], false);
+            });
+            syncPanelLayout();
+            if (files && ui.panels.files.open && !ui.sidebarCollapsed) {
+                syncFileBrowser(files, true);
+            }
 
             var search = $('ssh-search');
             if (search && ui.search) {

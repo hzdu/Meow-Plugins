@@ -88,7 +88,7 @@ function dateDetailPrompt(dateKey, todos, financeItems, lang, preExpenses, asset
     if (financeItems.length > 0) {
         financeText = financeItems.map((item, i) => {
             const val = parseFloat(item.amount) || 0;
-            const type = item.type === 'income' ? '收入' : '支出';
+            const type = item.type === 'income' ? '收入' : item.type === 'opening' ? '期初划入' : '支出';
             // 附加账本关联信息
             let linkAnnotation = '';
             if (finLinksMap && item.id && finLinksMap[item.id]) {

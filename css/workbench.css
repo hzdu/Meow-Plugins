@@ -1,43 +1,67 @@
 /* ==========================================================================
-   workbench.css — 扁平式工作台外壳
-   设计语言：纯色分层 / 1px 描边 / 无模糊与玻璃高光 / 克制的圆角与动效
+   workbench.css — 曜石质感工作台外壳
+   设计语言：黑色扁平骨架 + 分层渐变 / 顶部高光 / 环境辉光 / 细腻投影
+   （无模糊玻璃，保持扁平轮廓，用光与层次制造质感）
    SSH 工作区样式在 css/workbench-ssh.css
    ========================================================================== */
 
 :root {
-    /* —— 扁平调色板：由深到浅的四层表面 —— */
-    --bg: #0c0f14;
-    --surface-1: #12161d;
-    --surface-2: #171c25;
-    --surface-3: #1e2430;
-    --surface-hover: #252c3a;
+    /* —— 曜石调色板：深空蓝紫，由深到浅的四层表面 —— */
+    --bg: #070a10;
+    --bg-deep: #05070c;
+    --surface-1: linear-gradient(180deg, #1a2230 0%, #121821 100%);
+    --surface-1-solid: #151c26;
+    --surface-2: linear-gradient(180deg, #1f2836 0%, #161d27 100%);
+    --surface-2-solid: #1a212c;
+    --surface-3: linear-gradient(180deg, #273244 0%, #1d2532 100%);
+    --surface-3-solid: #222b3a;
+    --surface-hover: linear-gradient(180deg, #2e3b50 0%, #232d3d 100%);
+    --surface-hover-solid: #2a3546;
+    /* 凹陷面：输入框、终端屏、井槽 */
+    --well: linear-gradient(180deg, #0a0e15 0%, #0e141d 100%);
 
-    --ink: #e9edf4;
-    --ink-soft: #c3cbd8;
-    --muted: #93a0b4;
-    --muted-dim: #6d7a8c;
+    --ink: #eef2f9;
+    --ink-soft: #c7d1e0;
+    --muted: #94a2b6;
+    --muted-dim: #6c7a8c;
 
-    --accent: #6d5efc;
-    --accent-hover: #7f71ff;
-    --accent-soft: rgba(109, 94, 252, 0.14);
-    --accent-line: rgba(109, 94, 252, 0.5);
-    --success: #34c98a;
-    --danger: #ef5350;
-    --danger-soft: rgba(239, 83, 80, 0.14);
-    --warning: #f0b429;
-    --info: #4aa8e8;
+    --accent: #7b6cff;
+    --accent-hover: #9285ff;
+    --accent-soft: rgba(123, 108, 255, 0.15);
+    --accent-line: rgba(123, 108, 255, 0.52);
+    --accent-2: #4fd6e6;
+    --success: #3ad79b;
+    --danger: #f2635f;
+    --danger-soft: rgba(242, 99, 95, 0.14);
+    --warning: #f5bb45;
+    --info: #5ab8f2;
 
-    --border: #242b37;
-    --border-strong: #333c4b;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.13);
+
+    /* —— 质感三件套：顶部高光 / 分层投影 / 强调辉光 —— */
+    --sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0) 46%);
+    --hairline: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --panel-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.06),
+        0 2px 6px rgba(0, 0, 0, 0.35),
+        0 26px 50px -32px rgba(0, 0, 0, 0.95);
+    --elev-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 4px 10px rgba(0, 0, 0, 0.4),
+        0 18px 40px -22px rgba(0, 0, 0, 0.9);
+    --glow-accent:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        0 8px 22px -10px rgba(123, 108, 255, 0.75);
 
     /* 兼容旧类名的表面变量 */
     --glass-bg: var(--surface-1);
     --glass-bg-strong: var(--surface-1);
     --glass-border: 1px solid var(--border);
-    --glass-shadow: none;
+    --glass-shadow: var(--panel-shadow);
 
-    --radius-xl: 12px;
-    --radius-lg: 10px;
+    --radius-xl: 14px;
+    --radius-lg: 11px;
     --radius-md: 8px;
     --radius-sm: 6px;
 
@@ -67,12 +91,44 @@ body {
 body {
     font-family: var(--font-ui);
     color: var(--ink);
-    background: var(--bg);
+    /* 三层环境光 + 底色：左上紫、右上青、底部微绿 */
+    background:
+        radial-gradient(1200px 700px at 6% -14%, rgba(123, 108, 255, 0.2), transparent 60%),
+        radial-gradient(1000px 620px at 102% -4%, rgba(79, 214, 230, 0.1), transparent 58%),
+        radial-gradient(900px 600px at 50% 118%, rgba(58, 215, 155, 0.07), transparent 62%),
+        linear-gradient(180deg, #090d15 0%, #06080e 58%, #05070b 100%);
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     letter-spacing: -0.01em;
+}
+
+/* 极淡的工程网格，给纯黑画布一层细腻肌理 */
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(125% 105% at 50% 0%, #000 0%, transparent 76%);
+    mask-image: radial-gradient(125% 105% at 50% 0%, #000 0%, transparent 76%);
+    opacity: 0.55;
+}
+
+/* 颗粒噪点，避免大面积纯黑出现色带 */
+body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 button,
@@ -106,6 +162,7 @@ button {
    ========================================================================== */
 
 .topbar {
+    position: relative;
     flex: 0 0 auto;
     height: 64px;
     display: flex;
@@ -113,8 +170,40 @@ button {
     gap: 18px;
     padding: 0 12px 0 16px;
     border-radius: var(--radius-xl);
-    background: var(--surface-1);
-    border: 1px solid var(--border);
+    background:
+        radial-gradient(120% 170% at 12% -40%, rgba(123, 108, 255, 0.24), transparent 62%),
+        linear-gradient(180deg, rgba(28, 36, 51, 0.96) 0%, rgba(14, 19, 28, 0.98) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow:
+        var(--panel-shadow),
+        0 14px 36px -30px rgba(123, 108, 255, 0.9);
+}
+
+/* 顶部高光：一条被柔化的白线 */
+.topbar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 55%);
+}
+
+/* 底边强化光：紫到青的细断线，作为整页的高光签名 */
+.topbar::after {
+    content: '';
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    bottom: 0;
+    height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg,
+        transparent 0%,
+        rgba(123, 108, 255, 0.42) 22%,
+        rgba(79, 214, 230, 0.22) 58%,
+        transparent 94%);
+    opacity: 0.85;
 }
 
 .brand {
@@ -126,13 +215,18 @@ button {
 }
 
 .brand-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-md);
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
     object-fit: contain;
-    background: var(--surface-3);
-    border: 1px solid var(--border);
-    padding: 4px;
+    padding: 3px;
+    background:
+        radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, 0.3), transparent 55%),
+        linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(123, 108, 255, 0.16));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        0 8px 18px -12px rgba(0, 0, 0, 0.95);
 }
 
 .brand-text {
@@ -145,7 +239,10 @@ button {
     font-size: 16px;
     font-weight: 700;
     letter-spacing: -0.02em;
-    color: var(--ink);
+    background: linear-gradient(180deg, #ffffff 20%, #c9c6ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
 }
 
 .brand-sub {
@@ -166,8 +263,11 @@ button {
     gap: 2px;
     padding: 3px;
     border-radius: 9px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
+    background: linear-gradient(180deg, #0a0e15 0%, #0e131b 100%);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow:
+        inset 0 2px 5px rgba(0, 0, 0, 0.55),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .tab-glider {
@@ -178,7 +278,11 @@ button {
     width: 0;
     border-radius: var(--radius-sm);
     opacity: 0;
-    background: var(--accent);
+    background: linear-gradient(180deg, #8e80ff 0%, #6a58f5 55%, #5c49ea 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.38),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+        0 6px 16px -6px rgba(106, 88, 245, 0.8);
     transition:
         transform 0.24s var(--ease-out),
         width 0.24s var(--ease-out),
@@ -230,6 +334,7 @@ button {
 
 .glass-tab.active {
     color: #fff;
+    text-shadow: 0 1px 10px rgba(123, 108, 255, 0.45);
 }
 
 .glass-tab.active:hover {
@@ -238,7 +343,8 @@ button {
 
 /* JS 未就绪时的兜底 */
 .glass-tabs:not(.ready) .glass-tab.active {
-    background: var(--accent);
+    background: linear-gradient(180deg, #8e80ff 0%, #6a58f5 100%);
+    box-shadow: var(--glow-accent);
 }
 
 .glass-tab:active {
@@ -269,13 +375,14 @@ button {
 .clock-chip {
     padding: 7px 11px;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: var(--surface-2);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: var(--well);
     color: var(--ink-soft);
     font-family: var(--font-mono);
     font-size: 12px;
     letter-spacing: 0.4px;
     font-variant-numeric: tabular-nums;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
 .close-btn {
@@ -337,6 +444,17 @@ button {
     border-radius: var(--radius-xl);
     background: var(--surface-1);
     border: 1px solid var(--border);
+    box-shadow: var(--panel-shadow);
+}
+
+/* 卡片顶部高光：一条极细的漫反射线，扁平但有体积感 */
+.glass-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--sheen);
 }
 
 .icon-ghost {
@@ -351,7 +469,7 @@ button {
     color: var(--muted);
     font-size: 12.5px;
     cursor: pointer;
-    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
     flex: 0 0 auto;
 }
 
@@ -359,6 +477,7 @@ button {
     color: var(--ink);
     background: var(--surface-3);
     border-color: var(--border-strong);
+    box-shadow: var(--hairline);
 }
 
 .icon-ghost.danger:hover {
@@ -379,13 +498,19 @@ button {
     color: var(--muted);
     font-size: 13.5px;
     cursor: pointer;
-    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .icon-btn:hover {
     color: var(--ink);
     background: var(--surface-3);
     border-color: var(--border-strong);
+    box-shadow: var(--hairline);
+}
+
+.icon-btn:active {
+    background: var(--surface-hover);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
 }
 
 .glass-btn {
@@ -397,33 +522,58 @@ button {
     padding: 0 16px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
-    background: var(--surface-2);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 52%),
+        var(--surface-2);
     color: var(--ink);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 2px 4px rgba(0, 0, 0, 0.35);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
     white-space: nowrap;
 }
 
 .glass-btn:hover {
-    background: var(--surface-3);
-    border-color: #404a5c;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 52%),
+        var(--surface-3);
+    border-color: rgba(255, 255, 255, 0.18);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        0 6px 14px -8px rgba(0, 0, 0, 0.8);
 }
 
 .glass-btn:active {
     background: var(--surface-hover);
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
 .glass-btn.primary {
-    background: var(--accent);
-    border-color: var(--accent);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(180deg, #8e80ff 0%, #6a58f5 100%);
+    border-color: rgba(160, 148, 255, 0.75);
     color: #fff;
+    text-shadow: 0 1px 2px rgba(28, 18, 90, 0.5);
+    box-shadow: var(--glow-accent);
 }
 
 .glass-btn.primary:hover {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(180deg, #9c8fff 0%, #7968ff 100%);
+    border-color: rgba(186, 176, 255, 0.9);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        0 10px 26px -10px rgba(123, 108, 255, 0.85);
+}
+
+.glass-btn.primary:active {
+    background: linear-gradient(180deg, #6a58f5 0%, #5a48e2 100%);
+    box-shadow: inset 0 2px 6px rgba(20, 10, 70, 0.5);
 }
 
 .glass-btn.small {
@@ -454,6 +604,9 @@ button {
     gap: 16px;
     padding: 10px 14px;
     border-radius: var(--radius-lg);
+    background:
+        radial-gradient(90% 180% at 0% -60%, rgba(123, 108, 255, 0.16), transparent 60%),
+        var(--surface-1);
 }
 
 .date-controls {
@@ -492,14 +645,18 @@ button {
     min-width: 0;
     padding: 8px 12px;
     border-radius: var(--radius-md);
-    background: var(--surface-2);
+    background: var(--well);
     border: 1px solid var(--border);
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .month-plan:focus-within {
-    border-color: var(--accent);
-    background: var(--surface-3);
+    border-color: var(--accent-line);
+    box-shadow:
+        inset 0 1px 3px rgba(0, 0, 0, 0.45),
+        0 0 0 3px rgba(123, 108, 255, 0.12),
+        0 6px 18px -12px rgba(123, 108, 255, 0.9);
 }
 
 .plan-icon {
@@ -532,6 +689,9 @@ button {
     flex-direction: column;
     padding: 12px 14px 14px;
     border-radius: var(--radius-xl);
+    background:
+        radial-gradient(120% 90% at 50% -40%, rgba(123, 108, 255, 0.1), transparent 62%),
+        var(--surface-1);
 }
 
 .week-header {
@@ -549,6 +709,8 @@ button {
     justify-content: center;
     border-radius: var(--radius-sm);
     background: var(--surface-2);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    box-shadow: var(--hairline);
     color: var(--muted);
     font-size: 10.5px;
     font-weight: 600;
@@ -557,7 +719,10 @@ button {
 
 .week-day.weekend {
     color: #ff9a97;
-    background: var(--danger-soft);
+    background:
+        linear-gradient(180deg, rgba(242, 99, 95, 0.13), rgba(242, 99, 95, 0.05)),
+        var(--surface-2);
+    border-color: rgba(242, 99, 95, 0.18);
 }
 
 .calendar-grid {
@@ -580,21 +745,32 @@ button {
     gap: 4px;
     padding: 6px 7px;
     border-radius: var(--radius-md);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    transition: background-color 0.14s ease, border-color 0.14s ease;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 55%),
+        var(--surface-2);
+    border: 1px solid rgba(255, 255, 255, 0.055);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.045),
+        0 1px 2px rgba(0, 0, 0, 0.3);
+    transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.16s ease, transform 0.16s var(--ease-out);
     overflow: hidden;
 }
 
 .day-cell:hover {
-    background: var(--surface-3);
-    border-color: var(--border-strong);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 55%),
+        var(--surface-3);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 12px 26px -16px rgba(0, 0, 0, 0.95);
     z-index: 3;
 }
 
 .day-cell.inactive {
     background: transparent;
     border-color: transparent;
+    box-shadow: none;
     opacity: 0.45;
 }
 
@@ -604,13 +780,24 @@ button {
 }
 
 .day-cell.today {
-    border-color: var(--accent);
-    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    background:
+        radial-gradient(120% 120% at 50% -20%, rgba(123, 108, 255, 0.32), rgba(123, 108, 255, 0.07) 62%),
+        var(--surface-2);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.12),
+        inset 0 0 0 1px rgba(123, 108, 255, 0.22),
+        0 10px 26px -18px rgba(123, 108, 255, 0.9);
 }
 
 .day-cell.today:hover {
-    border-color: var(--accent-hover);
-    background: rgba(109, 94, 252, 0.2);
+    border-color: var(--accent);
+    background:
+        radial-gradient(120% 120% at 50% -20%, rgba(123, 108, 255, 0.4), rgba(123, 108, 255, 0.1) 62%),
+        var(--surface-3);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 14px 30px -18px rgba(123, 108, 255, 0.95);
 }
 
 .day-header {
@@ -620,7 +807,7 @@ button {
     justify-content: space-between;
     gap: 6px;
     padding-bottom: 3px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .day-number {
@@ -681,14 +868,17 @@ button {
     padding: 2px 6px;
     border-radius: var(--radius-sm);
     background: var(--surface-3);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    box-shadow: var(--hairline);
     font-size: 10.5px;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .finance-summary:hover {
     background: var(--surface-hover);
+    border-color: rgba(255, 255, 255, 0.1);
 }
 
 .fin-item {
@@ -724,14 +914,16 @@ button {
     padding: 3px 6px;
     border-radius: var(--radius-sm);
     background: var(--surface-3);
+    border: 1px solid rgba(255, 255, 255, 0.045);
     font-size: 10.5px;
     line-height: 1.35;
     color: var(--ink-soft);
-    transition: background-color 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .task-item:hover {
     background: var(--surface-hover);
+    border-color: rgba(255, 255, 255, 0.1);
 }
 
 .task-marker {
@@ -741,12 +933,14 @@ button {
     margin-top: 5px;
     border-radius: 50%;
     background: var(--accent);
+    box-shadow: 0 0 6px rgba(123, 108, 255, 0.9);
 }
 
 .task-item.done {
     color: var(--muted-dim);
     text-decoration: line-through;
     background: transparent;
+    border-color: transparent;
 }
 
 .task-item.done .task-marker {
@@ -811,38 +1005,59 @@ button {
 .task-input {
     width: 100%;
     padding: 3px 5px;
-    border: 1px solid var(--accent);
+    border: 1px solid var(--accent-line);
     border-radius: 4px;
-    background: var(--bg);
+    background: var(--well);
     color: var(--ink);
     font-size: 11px;
     outline: none;
+    box-shadow: 0 0 0 3px rgba(123, 108, 255, 0.12);
 }
 
 /* ==========================================================================
-   财务明细抽屉 — 扁平侧栏
+   财务明细面板 — 右侧停靠，撑开日历而不是遮挡
    ========================================================================== */
 
 .fin-sheet {
-    position: absolute;
-    top: 0;
-    right: 12px;
-    bottom: 0;
-    width: 360px;
-    max-width: calc(100% - 24px);
+    --fin-sheet-w: clamp(300px, 33vw, 360px);
+    position: relative;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 0;
+    min-width: 0;
+    max-width: none;
+    margin-left: 0;
     display: flex;
     flex-direction: column;
+    min-height: 0;
     border-radius: var(--radius-lg);
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    transform: translateX(calc(100% + 24px));
-    transition: transform 0.24s var(--ease-out);
-    z-index: 30;
+    background:
+        radial-gradient(120% 80% at 100% -10%, rgba(123, 108, 255, 0.16), transparent 60%),
+        var(--surface-2);
+    border: 0 solid rgba(255, 255, 255, 0.11);
+    box-shadow: var(--elev-shadow), 0 40px 80px -40px rgba(0, 0, 0, 0.9);
+    opacity: 0;
+    pointer-events: none;
     overflow: hidden;
+    transition:
+        width 0.26s var(--ease-out),
+        margin-left 0.26s var(--ease-out),
+        opacity 0.16s ease;
 }
 
 .fin-sheet.open {
-    transform: none;
+    width: var(--fin-sheet-w);
+    margin-left: 12px;
+    border-width: 1px;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* 固定内层宽度：展开动画时内容不被挤压重排 */
+.fin-sheet-head,
+.fin-sheet-body {
+    width: calc(var(--fin-sheet-w) - 2px);
+    flex-shrink: 0;
 }
 
 .fin-sheet-head {
@@ -853,7 +1068,10 @@ button {
     gap: 10px;
     padding: 12px 14px;
     border-bottom: 1px solid var(--border);
-    background: var(--surface-1);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 100%),
+        var(--surface-1);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
 }
 
 .fin-sheet-title {
@@ -890,12 +1108,14 @@ button {
     border-radius: var(--radius-md);
     background: var(--surface-3);
     border: 1px solid var(--border);
-    transition: background-color 0.14s ease, border-color 0.14s ease;
+    box-shadow: var(--hairline);
+    transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .fin-detail-item:hover {
     background: var(--surface-hover);
     border-color: var(--border-strong);
+    box-shadow: var(--elev-shadow);
 }
 
 .fin-detail-left {
@@ -974,7 +1194,11 @@ button {
 .modal-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(5, 7, 11, 0.72);
+    background:
+        radial-gradient(80% 60% at 50% 30%, rgba(30, 26, 70, 0.35), transparent 70%),
+        rgba(4, 6, 10, 0.76);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
 }
 
 .modal-content {
@@ -985,8 +1209,14 @@ button {
     display: flex;
     flex-direction: column;
     border-radius: var(--radius-xl);
-    background: var(--surface-1);
-    border: 1px solid var(--border-strong);
+    background:
+        radial-gradient(110% 70% at 50% -20%, rgba(123, 108, 255, 0.14), transparent 62%),
+        var(--surface-1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 40px 90px -40px rgba(0, 0, 0, 0.95),
+        0 0 0 1px rgba(0, 0, 0, 0.35);
     transform: translateY(8px);
     transition: transform 0.18s var(--ease-out), opacity 0.16s ease;
     opacity: 0;
@@ -1009,6 +1239,7 @@ button {
     gap: 12px;
     padding: 16px 20px;
     border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0));
     cursor: move;
     user-select: none;
 }
@@ -1055,25 +1286,39 @@ button {
     gap: 8px;
     padding: 14px 20px;
     border-top: 1px solid var(--border);
-    background: var(--surface-2);
+    background: linear-gradient(180deg, rgba(8, 11, 17, 0.2), rgba(8, 11, 17, 0.55));
 }
 
 .btn-save {
     height: 36px;
     padding: 0 18px;
-    border: 1px solid var(--accent);
+    border: 1px solid rgba(160, 148, 255, 0.75);
     border-radius: var(--radius-md);
-    background: var(--accent);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(180deg, #8e80ff 0%, #6a58f5 100%);
     color: #fff;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    text-shadow: 0 1px 2px rgba(28, 18, 90, 0.5);
+    box-shadow: var(--glow-accent);
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn-save:hover {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%),
+        linear-gradient(180deg, #9c8fff 0%, #7968ff 100%);
+    border-color: rgba(186, 176, 255, 0.9);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        0 10px 26px -10px rgba(123, 108, 255, 0.85);
+}
+
+.btn-save:active {
+    background: linear-gradient(180deg, #6a58f5 0%, #5a48e2 100%);
+    box-shadow: inset 0 2px 6px rgba(20, 10, 70, 0.5);
 }
 
 .btn-cancel {
@@ -1086,13 +1331,14 @@ button {
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
+    box-shadow: var(--hairline);
     transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .btn-cancel:hover {
     color: var(--ink);
     background: var(--surface-3);
-    border-color: #404a5c;
+    border-color: rgba(255, 255, 255, 0.18);
 }
 
 /* 表单 */
@@ -1117,11 +1363,12 @@ button {
     padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--surface-2);
+    background: var(--well);
     color: var(--ink);
     font-size: 13px;
     outline: none;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .glass-input::placeholder {
@@ -1129,8 +1376,11 @@ button {
 }
 
 .glass-input:focus {
-    border-color: var(--accent);
-    background: var(--surface-3);
+    border-color: var(--accent-line);
+    box-shadow:
+        inset 0 1px 3px rgba(0, 0, 0, 0.45),
+        0 0 0 3px rgba(123, 108, 255, 0.13),
+        0 6px 18px -14px rgba(123, 108, 255, 0.9);
 }
 
 select.glass-input {
@@ -1149,7 +1399,7 @@ select.glass-input {
 }
 
 select.glass-input option {
-    background: var(--surface-2);
+    background: #141a24;
     color: var(--ink);
 }
 
@@ -1245,7 +1495,8 @@ textarea.glass-input {
     color: var(--ink-soft);
     font-size: 12.5px;
     cursor: pointer;
-    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+    box-shadow: var(--hairline);
+    transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .radio-pill:hover {
@@ -1253,9 +1504,14 @@ textarea.glass-input {
 }
 
 .radio-pill:has(input:checked) {
-    border-color: var(--accent);
-    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    background:
+        linear-gradient(180deg, rgba(123, 108, 255, 0.26), rgba(123, 108, 255, 0.1)),
+        var(--surface-2);
     color: #fff;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.1),
+        0 8px 20px -14px rgba(123, 108, 255, 0.9);
 }
 
 .radio-pill input {
@@ -1281,18 +1537,21 @@ textarea.glass-input {
     padding: 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--surface-2);
+    background: var(--well);
     color: var(--ink);
     font-size: 14px;
     line-height: 1.65;
     outline: none;
     resize: vertical;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 #task-edit-input:focus {
-    border-color: var(--accent);
-    background: var(--surface-3);
+    border-color: var(--accent-line);
+    box-shadow:
+        inset 0 1px 3px rgba(0, 0, 0, 0.45),
+        0 0 0 3px rgba(123, 108, 255, 0.13);
 }
 
 #fin-edit-amount::-webkit-inner-spin-button,
@@ -1322,10 +1581,15 @@ textarea.glass-input {
     gap: 9px;
     padding: 10px 14px;
     border-radius: var(--radius-md);
-    background: var(--surface-3);
-    border: 1px solid var(--border-strong);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 60%),
+        var(--surface-3);
+    border: 1px solid rgba(255, 255, 255, 0.13);
     color: var(--ink);
     font-size: 12.5px;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 16px 34px -18px rgba(0, 0, 0, 0.95);
     animation: toast-in 0.18s var(--ease-out);
 }
 
@@ -1364,13 +1628,13 @@ textarea.glass-input {
 
 ::-webkit-scrollbar-thumb {
     border-radius: 8px;
-    background: var(--surface-hover);
+    background: rgba(255, 255, 255, 0.14);
     border: 2px solid transparent;
     background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: var(--border-strong);
+    background: rgba(255, 255, 255, 0.22);
     background-clip: padding-box;
 }
 
@@ -1448,8 +1712,26 @@ textarea.glass-input {
         padding: 10px;
     }
     .fin-sheet {
+        position: absolute;
+        top: 0;
         right: 8px;
-        max-width: calc(100% - 16px);
+        bottom: 0;
+        left: 8px;
+        width: auto;
+        max-width: none;
+        margin-left: 0;
+        z-index: 30;
+        transform: translateY(8px);
+        transition: opacity 0.16s ease, transform 0.22s var(--ease-out);
+    }
+    .fin-sheet.open {
+        width: auto;
+        margin-left: 0;
+        transform: none;
+    }
+    .fin-sheet-head,
+    .fin-sheet-body {
+        width: 100%;
     }
     .calendar-grid {
         grid-auto-rows: minmax(84px, 1fr);
@@ -1473,15 +1755,19 @@ textarea.glass-input {
 
 /* 本页确认框使用扁平深色外观 */
 body .meow-confirm-overlay {
-    background: rgba(5, 7, 11, 0.72);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    background: rgba(4, 6, 10, 0.76);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
 }
 
 body .meow-confirm-dialog {
-    background: var(--surface-1);
-    border: 1px solid var(--border-strong);
-    box-shadow: none;
+    background:
+        radial-gradient(110% 70% at 50% -20%, rgba(123, 108, 255, 0.14), transparent 62%),
+        var(--surface-1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 40px 90px -40px rgba(0, 0, 0, 0.95);
     border-radius: var(--radius-xl);
 }
 
