@@ -51,7 +51,40 @@
     border-bottom: 1px dashed #e5e7eb;
     padding-bottom: 6px;
     margin-bottom: 2px;
+    /* 期初、期末同一行；数值过长放不下时自动换行/省略，绝不被 overflow 裁掉铅笔 */
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 0;
+    flex-wrap: wrap;
+    white-space: normal;
 }
+
+/* 余额行内：标签/徽标/图标固定不收缩；数值可收缩并在极长时省略（悬停 title 看全值） */
+.balance-row .ms-item {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
+}
+
+.balance-row .ms-label,
+.balance-row .ms-inherit-badge,
+.balance-row .src-icon,
+.balance-row .edit-icon {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.balance-row .ms-val {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 「自动/手动」状态圆点的样式统一在下方 .ms-inherit-badge 基础规则定义
+   （绿色=自动、红色=手动；手动时点击圆点即恢复自动），余额行与「余」行共用 */
 
 .ms-item {
     display: flex;
@@ -88,6 +121,7 @@
     color: #9ca3af;
     cursor: pointer;
     transition: color 0.2s;
+    flex-shrink: 0;
 }
 
 .edit-icon:hover {
@@ -180,18 +214,39 @@
     border: 1px solid #e5e7eb;
 }
 
-/* === 月初余额继承状态 === */
+/* === 期初/期末/本月余额 来源状态圆点：绿=自动，红=手动，手动点圆点即恢复自动 === */
 .ms-inherit-badge {
-    font-size: 9px;
-    line-height: 1;
-    padding: 2px 5px;
+    width: 6px;
+    height: 6px;
+    min-width: 6px;
+    padding: 0;
     border-radius: 999px;
-    background: rgba(99, 102, 241, 0.12);
-    color: var(--primary-color);
-    font-weight: 600;
-    cursor: default;
+    background: #22c55e;
+    font-size: 0;
+    line-height: 0;
     flex-shrink: 0;
+    cursor: default;
     user-select: none;
+    position: relative;
+    box-sizing: border-box;
+}
+
+.ms-inherit-badge.mode-manual {
+    background: #ef4444;
+    cursor: pointer;
+}
+
+/* 手动红点：视觉仍是 6px 小点，但扩大悬停/点击热区，指针放上去即为手型 */
+.ms-inherit-badge.mode-manual::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    cursor: pointer;
 }
 
 .src-icon {

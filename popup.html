@@ -89,15 +89,16 @@
                 <div class="month-summary-container">
                     <div class="balance-row">
                         <div class="ms-item">
-                            <span class="ms-label" data-i18n="month_begin">月初</span>
+                            <span class="ms-label" data-i18n="month_begin">期初</span>
                             <span class="ms-val" id="month-begin-val">0.00</span>
                             <span class="ms-inherit-badge hidden" id="month-begin-badge" data-i18n="month_begin_auto">自动</span>
-                            <span class="material-icons src-icon hidden" id="begin-src-btn">link_off</span>
                             <span class="material-icons edit-icon" id="edit-begin-btn">edit</span>
                         </div>
                         <div class="ms-item">
                             <span class="ms-label" data-i18n="month_end">期末</span>
                             <span class="ms-val" id="month-end-val">0.00</span>
+                            <span class="ms-inherit-badge hidden" id="month-end-badge" data-i18n="month_end_auto">自动</span>
+                            <span class="material-icons edit-icon" id="edit-end-btn">edit</span>
                         </div>
                     </div>
                     <div class="flow-row">
@@ -118,6 +119,8 @@
                         <div class="ms-item">
                             <span class="ms-label" data-i18n="balance_short">余</span>
                             <span class="ms-val bal">¥<span id="month-total-balance">0.00</span></span>
+                            <span class="ms-inherit-badge hidden" id="month-balance-badge" data-i18n="month_balance_auto">自动</span>
+                            <span class="material-icons edit-icon" id="edit-balance-btn">edit</span>
                         </div>
                     </div>
                 </div>
@@ -999,7 +1002,7 @@
                     <!-- 天气子标签 -->
                     <div class="weather-subtabs">
                         <button class="weather-subtab active" data-subtab="realtime">实时天气</button>
-                        <button class="weather-subtab" data-subtab="forecast">未来6天</button>
+                        <button class="weather-subtab" data-subtab="forecast">未来7天</button>
                     </div>
 
                     <!-- 视图1：实时天气 -->

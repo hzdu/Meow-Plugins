@@ -327,7 +327,7 @@ let my2faAccounts = [];
 let editing2faId = null;
 let faRefreshIntervals = {};
 let faAutoFetch = false;
-let faComputeMode = 'cloud';
+let faComputeMode = 'local';
 
 // AI Provider 数据
 let myAiProviders = [];

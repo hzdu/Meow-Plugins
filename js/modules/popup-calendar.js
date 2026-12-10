@@ -3,6 +3,24 @@
 
 // === 日历逻辑 ===
 let pickerBaseYear = new Date().getFullYear();
+
+// 切换查看月份后，把选中日期同步到新月份（保留「日」，超出该月天数则取该月最后一天）。
+// 账本写入用 selectedDateKey、左侧汇总统计用 currMonth，两者必须同月，否则账单会记进旧月份，
+// 当前月的期初/期末/收支看起来就「不随账本计算」。
+const syncSelectedDateToViewedMonth = () => {
+    const parts = selectedDateKey.split('-');
+    const prevDay = parseInt(parts[2], 10) || 1;
+    const lastDay = new Date(currYear, currMonth + 1, 0).getDate();
+    selectedDateKey = `${currYear}-${currMonth + 1}-${Math.min(prevDay, lastDay)}`;
+};
+
+// 选中日期变化后，让右侧任务/账本列表与选中态跟着切到新日期
+const refreshPanelsForSelectedDate = () => {
+    if (typeof loadAndRenderTaskList === 'function') loadAndRenderTaskList(selectedDateKey);
+    if (typeof loadAndRenderFinanceList === 'function') loadAndRenderFinanceList(selectedDateKey);
+    if (typeof checkAndHighlightTabs === 'function') checkAndHighlightTabs(selectedDateKey);
+};
+
 const renderYearGrid = () => {
     yearGrid.innerHTML = "";
     const startY = pickerBaseYear;
@@ -12,7 +30,14 @@ const renderYearGrid = () => {
         const div = document.createElement("div");
         div.className = `picker-item ${y === currYear ? 'active' : ''}`;
         div.textContent = y;
-        div.onclick = () => { currYear = y; renderYearGrid(); };
+        div.onclick = () => {
+            currYear = y;
+            syncSelectedDateToViewedMonth();
+            renderYearGrid();
+            renderMonthGrid();
+            renderCalendar();
+            refreshPanelsForSelectedDate();
+        };
         yearGrid.appendChild(div);
     }
 };
@@ -26,7 +51,9 @@ const renderMonthGrid = () => {
         div.onclick = () => {
             currMonth = m;
             date = new Date(currYear, currMonth, 1);
+            syncSelectedDateToViewedMonth();
             renderCalendar();
+            refreshPanelsForSelectedDate();
             togglePicker(false);
         };
         monthGrid.appendChild(div);
@@ -60,16 +87,18 @@ const handleMonthNav = (dir) => {
         currMonth++;
         if (currMonth > 11) { currMonth = 0; currYear++; }
     }
+    syncSelectedDateToViewedMonth();
     renderCalendar();
+    refreshPanelsForSelectedDate();
 };
 
 prevIcon.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); handleMonthNav(-1); });
 nextIcon.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); handleMonthNav(1); });
 todayBtn.addEventListener("click", () => { date = new Date(); currYear=date.getFullYear(); currMonth=date.getMonth(); selectedDateKey=`${currYear}-${currMonth+1}-${date.getDate()}`; renderApp(); });
 
-// === 月初余额来源：自动继承上月期末 / 手动指定 ===
+// === 期初余额来源：自动继承上月期末 / 手动指定 ===
 // 存储约定：
-//   fin_bal_YYYY-M       手动指定的月初余额（仅 manual 时生效）
+//   fin_bal_YYYY-M       手动指定的期初余额（仅 manual 时生效）
 //   fin_bal_mode_YYYY-M  'auto' | 'manual'；无 mode 时有 fin_bal_ 值视为 manual，否则 auto
 const _financeMonthIdx = (y, m) => y * 12 + (m - 1);
 
@@ -104,7 +133,7 @@ const _getMonthNet = (allData, y, m) => {
     return net;
 };
 
-// 期初划入记录（type=opening）：计入月初余额，不计入收支，删除记录即退回存款
+// 期初划入记录（type=opening）：计入期初余额，不计入收支，删除记录即退回存款
 const _getOpeningTransferInfo = (allData, y, m) => {
     const monthKey = `${y}-${m}`;
     const prefix = `fin_${monthKey}-`;
@@ -134,7 +163,8 @@ const _getOpeningRecordStorageKey = (y, m) => {
 const _getEarliestFinanceMonthIdx = (allData) => {
     let min = Infinity;
     Object.keys(allData).forEach(key => {
-        const matched = /^fin_(\d{4})-(\d{1,2})-\d{1,2}$/.exec(key) || /^fin_bal(?:_mode)?_(\d{4})-(\d{1,2})$/.exec(key);
+        const matched = /^fin_(\d{4})-(\d{1,2})-\d{1,2}$/.exec(key)
+            || /^fin_(?:balance|bal|end)(?:_mode|_val)?_(\d{4})-(\d{1,2})$/.exec(key);
         if (!matched) return;
         const idx = _financeMonthIdx(parseInt(matched[1], 10), parseInt(matched[2], 10));
         if (idx < min) min = idx;
@@ -142,6 +172,40 @@ const _getEarliestFinanceMonthIdx = (allData) => {
     return min;
 };
 
+// === 本月收支余额 / 期末余额：手动指定的存储约定 ===
+//   fin_balance_mode_YYYY-M / fin_balance_val_YYYY-M  本月余值（可为负）
+//   fin_end_mode_YYYY-M     / fin_end_val_YYYY-M      期末余额（可为负）
+// 手动值会延续：下月期初继承「上月实际显示的期末」。
+const _balanceModeKey = (y, m) => `fin_balance_mode_${y}-${m}`;
+const _balanceValKey = (y, m) => `fin_balance_val_${y}-${m}`;
+const _endModeKey = (y, m) => `fin_end_mode_${y}-${m}`;
+const _endValKey = (y, m) => `fin_end_val_${y}-${m}`;
+
+const getMonthBalanceInfo = (allData, y, m, autoBalance) => {
+    const mode = allData[_balanceModeKey(y, m)] === 'manual' ? 'manual' : 'auto';
+    let value = autoBalance;
+    if (mode === 'manual') {
+        const raw = allData[_balanceValKey(y, m)];
+        const parsed = parseFloat(raw);
+        if (isFinite(parsed)) value = parsed;
+    }
+    return { mode, value: Math.round(value * 100) / 100 };
+};
+
+const getMonthEndInfo = (allData, y, m, autoEnd) => {
+    const mode = allData[_endModeKey(y, m)] === 'manual' ? 'manual' : 'auto';
+    let value = autoEnd;
+    if (mode === 'manual') {
+        const raw = allData[_endValKey(y, m)];
+        const parsed = parseFloat(raw);
+        if (isFinite(parsed)) value = parsed;
+    }
+    return { mode, value: Math.round(value * 100) / 100 };
+};
+
+// 计算某月期初余额：手动指定优先，否则继承上月「实际显示的期末」。
+// 上月期末 = 上月期初 + 上月最终余值（含手动余），再按手动期末覆盖，
+// 保证手动校准能连续传递到下月期初，而不是被账目硬算值覆盖。
 const _resolveBeginBalance = (allData, y, m, memo, floor) => {
     const idx = _financeMonthIdx(y, m);
     if (memo.has(idx)) return memo.get(idx);
@@ -159,9 +223,12 @@ const _resolveBeginBalance = (allData, y, m, memo, floor) => {
             prevNet = _getMonthNet(allData, py, pm);
             memo.set(netKey, prevNet);
         }
-        value = _resolveBeginBalance(allData, py, pm, memo, floor) + prevNet;
+        const prevBegin = _resolveBeginBalance(allData, py, pm, memo, floor);
+        // 上月最终余值（可能手动指定）→ 上月实际期末（可能手动指定）
+        const prevFinalBalance = getMonthBalanceInfo(allData, py, pm, prevNet).value;
+        value = getMonthEndInfo(allData, py, pm, prevBegin + prevFinalBalance).value;
     }
-    // 期初划入记录累加到月初余额（删除记录后自然回落）
+    // 期初划入记录累加到期初余额（删除记录后自然回落）
     value = Math.round((value + _getOpeningTransferInfo(allData, y, m).total) * 100) / 100;
     memo.set(idx, value);
     return value;
@@ -175,18 +242,45 @@ const getMonthBeginInfo = (allData, y, m) => {
     };
 };
 
+let _monthBalanceMode = 'auto';
+const updateBalanceSourceUI = (mode) => {
+    _monthBalanceMode = mode;
+    const badge = document.getElementById('month-balance-badge');
+    const editBtn = document.getElementById('edit-balance-btn');
+    if (!badge) return;
+    const isAuto = mode === 'auto';
+    // 圆点常显：绿色=自动，红色=手动；手动时点红点即恢复按账目计算（已取代链断图标）
+    badge.classList.remove('hidden');
+    badge.classList.toggle('mode-manual', !isAuto);
+    badge.title = meowI18n.t(isAuto ? 'month_balance_auto_tip' : 'month_balance_manual_tip');
+    if (editBtn) editBtn.title = meowI18n.t(isAuto ? 'month_balance_edit_auto_tip' : 'month_balance_edit_manual_tip');
+};
+
+let _endSourceMode = 'auto';
+const updateEndSourceUI = (mode) => {
+    _endSourceMode = mode;
+    const badge = document.getElementById('month-end-badge');
+    const editBtn = document.getElementById('edit-end-btn');
+    if (!badge) return;
+    const isAuto = mode === 'auto';
+    // 圆点常显：绿色=自动，红色=手动；手动时点红点即恢复自动（已取代链断图标）
+    badge.classList.remove('hidden');
+    badge.classList.toggle('mode-manual', !isAuto);
+    badge.title = meowI18n.t(isAuto ? 'month_end_auto_tip' : 'month_end_manual_tip');
+    if (editBtn) editBtn.title = meowI18n.t(isAuto ? 'month_end_edit_auto_tip' : 'month_end_edit_manual_tip');
+};
+
 let _beginSourceMode = 'auto';
 const updateBeginSourceUI = (mode) => {
     _beginSourceMode = mode;
     const badge = document.getElementById('month-begin-badge');
-    const srcBtn = document.getElementById('begin-src-btn');
     const editBtn = document.getElementById('edit-begin-btn');
-    if (!badge || !srcBtn) return;
+    if (!badge) return;
     const isAuto = mode === 'auto';
-    badge.classList.toggle('hidden', !isAuto);
-    srcBtn.classList.toggle('hidden', isAuto);
-    badge.title = meowI18n.t('month_begin_auto_tip');
-    srcBtn.title = meowI18n.t('month_begin_manual_tip');
+    // 圆点常显：绿色=自动，红色=手动；手动时点红点即恢复自动（已取代链断图标）
+    badge.classList.remove('hidden');
+    badge.classList.toggle('mode-manual', !isAuto);
+    badge.title = meowI18n.t(isAuto ? 'month_begin_auto_tip' : 'month_begin_manual_tip');
     if (editBtn) editBtn.title = meowI18n.t(isAuto ? 'month_begin_edit_auto_tip' : 'month_begin_edit_manual_tip');
 };
 
@@ -284,13 +378,21 @@ const renderCalendar = async () => {
 
     daysTag.innerHTML = liTag;
     monthBeginVal.innerText = beginBalance.toFixed(2);
+    monthBeginVal.title = beginBalance.toFixed(2);
     document.getElementById('month-total-income').innerText = monthTotalIncome.toFixed(2);
     document.getElementById('month-total-expense').innerText = monthTotalExpense.toFixed(2);
-    let monthBalance = monthTotalIncome - monthTotalExpense;
+    const autoBalance = monthTotalIncome - monthTotalExpense;
+    const balanceInfo = getMonthBalanceInfo(allData, currYear, currMonth + 1, autoBalance);
+    const monthBalance = balanceInfo.value;
     document.getElementById('month-total-balance').innerText = monthBalance.toFixed(2);
-    let endBalance = beginBalance + monthBalance;
-    monthEndVal.innerText = endBalance.toFixed(2);
+    // 期末余额：自动 = 期初 + 本月余额（含手动余值）；手动则直接显示指定值
+    const autoEndBalance = beginBalance + monthBalance;
+    const endInfo = getMonthEndInfo(allData, currYear, currMonth + 1, autoEndBalance);
+    monthEndVal.innerText = endInfo.value.toFixed(2);
+    monthEndVal.title = endInfo.value.toFixed(2);
     updateBeginSourceUI(beginInfo.mode);
+    updateBalanceSourceUI(balanceInfo.mode);
+    updateEndSourceUI(endInfo.mode);
     addClickEventToDays();
 };
 
@@ -331,7 +433,7 @@ const addClickEventToDays = () => {
                 if (srcIndex < 0 || srcIndex >= srcList.length) return;
                 const [movedItem] = srcList.splice(srcIndex, 1);
 
-                // 期初划入记录跟着落到新月份，保证它计入的是所在月份的月初余额
+                // 期初划入记录跟着落到新月份，保证它计入的是所在月份的期初余额
                 if (movedItem && movedItem.type === 'opening') {
                     const [ty, tm] = targetDateKey.split('-');
                     movedItem.balanceMonth = `${ty}-${parseInt(tm, 10)}`;
@@ -609,10 +711,10 @@ editBeginBtn.addEventListener("click", async () => {
         ? (existingRecord.fromDepositId || '')
         : (legacySrc ? (legacySrc.depositId || '') : '');
     const currentTotal = parseFloat(document.getElementById("month-begin-val").innerText) || 0;
-    // 输入框里填的是「原有月初余额」，已划入的部分不重复计入
+    // 输入框里填的是「原有期初余额」，已划入的部分不重复计入
     const baseVal = Math.round((currentTotal - existingTransfer) * 100) / 100;
 
-    // 固定资产中的存款账户可作为月初余额的来源
+    // 固定资产中的存款账户可作为期初余额的来源
     const deposits = typeof getDepositAssets === 'function' ? getDepositAssets() : [];
     const fields = [{ type: 'text', name: 'amount', label: meowI18n.t('month_begin_amount_label'), placeholder: '0.00', defaultValue: baseVal.toFixed(2) }];
     if (deposits.length > 0) {
@@ -724,10 +826,11 @@ editBeginBtn.addEventListener("click", async () => {
     }
 });
 
-// 手动模式下可一键恢复继承上月期末（划入记录保留，删除记录才会退回存款）
-const beginSrcBtn = document.getElementById('begin-src-btn');
-if (beginSrcBtn) {
-    beginSrcBtn.addEventListener('click', async () => {
+// 手动模式下点红点即恢复继承上月期末（划入记录保留，删除记录才会退回存款）
+const beginBadge = document.getElementById('month-begin-badge');
+if (beginBadge) {
+    beginBadge.addEventListener('click', async () => {
+        if (_beginSourceMode !== 'manual') return; // 仅手动(红点)时可点，绿点(自动)不响应
         const monthKey = `${currYear}-${currMonth + 1}`;
         const ok = await showConfirmDialog({
             title: meowI18n.t('month_begin_restore_title'),
@@ -745,10 +848,130 @@ if (beginSrcBtn) {
     });
 }
 
-// 切换语言后刷新按钮提示文案
+// 本月余额：点编辑图标改为手动指定
+const editBalanceBtn = document.getElementById('edit-balance-btn');
+if (editBalanceBtn) {
+    editBalanceBtn.addEventListener('click', async () => {
+        const monthKey = `${currYear}-${currMonth + 1}`;
+        const isAuto = _monthBalanceMode === 'auto';
+        const currentVal = parseFloat(document.getElementById('month-total-balance').innerText) || 0;
+        const result = await showFormDialog({
+            title: meowI18n.t(isAuto ? 'month_balance_set_title' : 'month_balance_edit_manual_tip'),
+            fields: [{
+                type: 'text',
+                name: 'amount',
+                label: meowI18n.t('month_balance_amount_label'),
+                placeholder: '0.00',
+                defaultValue: currentVal.toFixed(2),
+                hint: meowI18n.t('month_balance_amount_hint')
+            }],
+            confirmText: meowI18n.t('dialog_confirm'),
+            cancelText: meowI18n.t('dialog_cancel')
+        });
+        if (result === null) return;
+        const numVal = parseFloat(result.amount);
+        if (!isFinite(numVal)) return;
+        await new Promise(resolve => chrome.storage.sync.set({
+            [_balanceValKey(currYear, currMonth + 1)]: Math.round(numVal * 100) / 100,
+            [_balanceModeKey(currYear, currMonth + 1)]: 'manual'
+        }, resolve));
+        renderCalendar();
+        if (typeof showToast === 'function') showToast(meowI18n.t('month_balance_done'));
+    });
+}
+
+// 本月余额：手动模式下点红点即恢复按账目计算
+const balanceBadge = document.getElementById('month-balance-badge');
+if (balanceBadge) {
+    balanceBadge.addEventListener('click', async () => {
+        if (_monthBalanceMode !== 'manual') return; // 仅手动(红点)时可点，绿点(自动)不响应
+        const ok = await showConfirmDialog({
+            title: meowI18n.t('month_balance_recalc_title'),
+            message: meowI18n.t('month_balance_recalc_msg'),
+            type: 'info',
+            confirmText: meowI18n.t('month_balance_recalc_confirm'),
+            cancelText: meowI18n.t('dialog_cancel')
+        });
+        if (!ok) return;
+        await new Promise(resolve => chrome.storage.sync.remove([
+            _balanceModeKey(currYear, currMonth + 1),
+            _balanceValKey(currYear, currMonth + 1)
+        ], resolve));
+        renderCalendar();
+        if (typeof showToast === 'function') showToast(meowI18n.t('month_balance_recalc_done'));
+    });
+}
+
+// 期末余额：点编辑图标改为手动指定
+const editEndBtn = document.getElementById('edit-end-btn');
+if (editEndBtn) {
+    editEndBtn.addEventListener('click', async () => {
+        const isAuto = _endSourceMode === 'auto';
+        const currentVal = parseFloat(document.getElementById('month-end-val').innerText) || 0;
+        const result = await showFormDialog({
+            title: meowI18n.t(isAuto ? 'month_end_set_title' : 'month_end_edit_manual_tip'),
+            fields: [{
+                type: 'text',
+                name: 'amount',
+                label: meowI18n.t('month_end_amount_label'),
+                placeholder: '0.00',
+                defaultValue: currentVal.toFixed(2),
+                hint: meowI18n.t('month_end_amount_hint')
+            }],
+            confirmText: meowI18n.t('dialog_confirm'),
+            cancelText: meowI18n.t('dialog_cancel')
+        });
+        if (result === null) return;
+        const numVal = parseFloat(result.amount);
+        if (!isFinite(numVal)) return;
+        await new Promise(resolve => chrome.storage.sync.set({
+            [_endValKey(currYear, currMonth + 1)]: Math.round(numVal * 100) / 100,
+            [_endModeKey(currYear, currMonth + 1)]: 'manual'
+        }, resolve));
+        renderCalendar();
+        if (typeof showToast === 'function') showToast(meowI18n.t('month_end_done'));
+    });
+}
+
+// 期末余额：手动模式下点红点即恢复按 期初 + 本月余额 自动计算
+const endBadge = document.getElementById('month-end-badge');
+if (endBadge) {
+    endBadge.addEventListener('click', async () => {
+        if (_endSourceMode !== 'manual') return; // 仅手动(红点)时可点，绿点(自动)不响应
+        const ok = await showConfirmDialog({
+            title: meowI18n.t('month_end_recalc_title'),
+            message: meowI18n.t('month_end_recalc_msg'),
+            type: 'info',
+            confirmText: meowI18n.t('month_end_recalc_confirm'),
+            cancelText: meowI18n.t('dialog_cancel')
+        });
+        if (!ok) return;
+        await new Promise(resolve => chrome.storage.sync.remove([
+            _endModeKey(currYear, currMonth + 1),
+            _endValKey(currYear, currMonth + 1)
+        ], resolve));
+        renderCalendar();
+        if (typeof showToast === 'function') showToast(meowI18n.t('month_end_recalc_done'));
+    });
+}
+
+// 语言切换刷新按钮提示；账本数据变化时兜底重算左侧汇总
+// saveFinanceData 等入口已主动 renderCalendar，这里覆盖财务规划自动入账、关联转账等
+// 未主动刷新的写入路径，保证期初/期末/收支始终跟随账本。
 if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    let _calRefreshTimer = null;
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'sync' && changes.meow_locale) updateBeginSourceUI(_beginSourceMode);
+        if (area !== 'sync') return;
+        if (changes.meow_locale) {
+            updateBeginSourceUI(_beginSourceMode);
+            updateBalanceSourceUI(_monthBalanceMode);
+            updateEndSourceUI(_endSourceMode);
+        }
+        const finChanged = Object.keys(changes).some(k => k.startsWith('fin_') || k === 'meow_pre_expenses');
+        if (finChanged) {
+            clearTimeout(_calRefreshTimer);
+            _calRefreshTimer = setTimeout(() => renderCalendar(), 50);
+        }
     });
 }
 

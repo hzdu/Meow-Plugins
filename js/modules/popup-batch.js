@@ -568,7 +568,7 @@ function closeBatchModal() {
     const localData = await chrome.storage.local.get(['meow_2fa_accounts', 'meow_2fa_auto_fetch', 'meow_2fa_compute_mode']);
     my2faAccounts = localData.meow_2fa_accounts || [];
     faAutoFetch = localData.meow_2fa_auto_fetch || false;
-    faComputeMode = localData.meow_2fa_compute_mode === 'local' ? 'local' : 'cloud';
+    faComputeMode = localData.meow_2fa_compute_mode === 'cloud' ? 'cloud' : 'local';
 
     const autoFetchToggle = document.getElementById('settings-2fa-auto-fetch');
     if (autoFetchToggle) {

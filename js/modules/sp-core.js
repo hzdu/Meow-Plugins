@@ -28,6 +28,8 @@ let my2faAccounts = [];
 let editing2faId = null;
 let faRefreshIntervals = {};
 let faAutoFetch = false;
+// 2FA 计算方式与弹出窗口共用 meow_2fa_compute_mode；默认本地计算，密钥不出设备
+let faComputeMode = 'local';
 
 let myAiProviders = [];
 let editingAiId = null;
@@ -399,7 +401,7 @@ async function loadData() {
     const [syncData, localData] = await Promise.all([
         _safeStorageGet('sync', ['meow_prompts', 'prompt_categories', 'meow_scratchpad_list', 'meow_read_later', 'meow_ai_tags', 'meow_hot_tab_order'])
             .catch((e) => { console.error("Meow: loadData() sync storage 读取最终失败，使用空数据继续。", e); return {}; }),
-        _safeStorageGet('local', ['meow_gallery', 'meow_scratchpad', 'meow_scratchpad_list_local', 'meow_2fa_accounts', 'meow_2fa_auto_fetch', 'meow_prompts'])
+        _safeStorageGet('local', ['meow_gallery', 'meow_scratchpad', 'meow_scratchpad_list_local', 'meow_2fa_accounts', 'meow_2fa_auto_fetch', 'meow_2fa_compute_mode', 'meow_prompts'])
             .catch((e) => { console.error("Meow: loadData() local storage 读取最终失败，使用空数据继续。", e); return {}; })
     ]);
 
@@ -425,6 +427,7 @@ async function loadData() {
     if (localData.meow_gallery) myGalleryImages = localData.meow_gallery;
     my2faAccounts = localData.meow_2fa_accounts || [];
     faAutoFetch = localData.meow_2fa_auto_fetch || false;
+    faComputeMode = localData.meow_2fa_compute_mode === 'cloud' ? 'cloud' : 'local';
 }
 
 function saveData() {
@@ -972,6 +975,11 @@ chrome.storage.onChanged.addListener(function(changes, area) {
     }
     if (area === 'local' && changes.meow_2fa_accounts) {
         my2faAccounts = changes.meow_2fa_accounts.newValue || [];
+        if (!view2fa.classList.contains('hidden')) render2FA();
+    }
+    if (area === 'local' && changes.meow_2fa_compute_mode) {
+        faComputeMode = changes.meow_2fa_compute_mode.newValue === 'cloud' ? 'cloud' : 'local';
+        // 计算方式变化后需要按新方式重新取码并重建定时器
         if (!view2fa.classList.contains('hidden')) render2FA();
     }
 });
