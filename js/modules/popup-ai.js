@@ -630,19 +630,36 @@ function showAISettingStatus(msg, isError) {
 function openAISettingSelectModal(title, items, callback) {
     if (!aiSettingSelectModal || !aiSettingSelectTitle || !aiSettingSelectList) return;
     aiSettingSelectTitle.textContent = title;
-    aiSettingSelectList.innerHTML = '';
-    items.forEach((item) => {
-        const btn = document.createElement('button');
-        btn.className = 'ai-setting-select-item';
-        btn.textContent = item;
-        btn.addEventListener('click', function() {
-            closeAISettingSelectModalFn();
-            callback(item);
+    if (aiSettingSelectSearch) aiSettingSelectSearch.value = '';
+
+    const renderItems = () => {
+        const query = aiSettingSelectSearch ? aiSettingSelectSearch.value.trim().toLocaleLowerCase() : '';
+        const filteredItems = items.filter(item => String(item).toLocaleLowerCase().includes(query));
+        aiSettingSelectList.innerHTML = '';
+        if (filteredItems.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'ai-setting-select-empty';
+            empty.textContent = '没有匹配项';
+            aiSettingSelectList.appendChild(empty);
+            return;
+        }
+        filteredItems.forEach((item) => {
+            const btn = document.createElement('button');
+            btn.className = 'ai-setting-select-item';
+            btn.textContent = item;
+            btn.addEventListener('click', function() {
+                closeAISettingSelectModalFn();
+                callback(item);
+            });
+            aiSettingSelectList.appendChild(btn);
         });
-        aiSettingSelectList.appendChild(btn);
-    });
+    };
+
+    if (aiSettingSelectSearch) aiSettingSelectSearch.oninput = renderItems;
+    renderItems();
     aiSettingSelectModal.classList.remove('hidden');
     aiSettingSelectModal.classList.add('visible');
+    if (aiSettingSelectSearch) aiSettingSelectSearch.focus();
 }
 
 function closeAISettingSelectModalFn() {
@@ -767,4 +784,3 @@ function applyProviderToAISetting(provider) {
         aiProviderModelSelectAddBtn.addEventListener('click', confirmAiProviderModelSelectAdd);
     }
 })();
-

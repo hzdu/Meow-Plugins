@@ -621,6 +621,63 @@
     color: #16a34a;
 }
 
+/* AI Setting 选择弹窗 */
+.ai-setting-select-modal-content {
+    width: 92%;
+    max-width: 560px;
+    max-height: 90vh;
+}
+
+.ai-setting-select-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 420px;
+    overflow-y: auto;
+}
+
+.ai-setting-select-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 7px 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.ai-setting-select-search:focus-within {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.1);
+}
+
+.ai-setting-select-search .mi {
+    flex-shrink: 0;
+    color: #94a3b8;
+    font-size: 16px;
+}
+
+.ai-setting-select-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: #1e293b;
+    font-family: inherit;
+    font-size: 12px;
+}
+
+.ai-setting-select-empty {
+    padding: 14px 8px;
+    color: #94a3b8;
+    font-size: 12px;
+    text-align: center;
+}
+
 /* AI Provider：模型选择弹窗 */
 #ai-provider-model-select-modal .modal-content {
     max-width: 440px;

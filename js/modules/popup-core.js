@@ -256,6 +256,7 @@ const aiSettingStatus = document.getElementById('ai-setting-status');
 const aiSettingSelectModal = document.getElementById('ai-setting-select-modal');
 const aiSettingSelectTitle = document.getElementById('ai-setting-select-title');
 const aiSettingSelectList = document.getElementById('ai-setting-select-list');
+const aiSettingSelectSearch = document.getElementById('ai-setting-select-search');
 const closeAiSettingSelectModal = document.getElementById('close-ai-setting-select-modal');
 const aiSettingAutoProtocol = document.getElementById('ai-setting-auto-protocol');
 
@@ -623,4 +624,3 @@ document.addEventListener('visibilitychange', async () => {
         renderFinanceView();
     }
 });
-

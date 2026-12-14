@@ -554,6 +554,19 @@ border-color: #16a34a;
     border-color: #334155;
     color: #e2e8f0;
 }
+.dark .ai-setting-select-search,
+.theme-dark .ai-setting-select-search {
+    background: #1e293b;
+    border-color: #334155;
+}
+.dark .ai-setting-select-search input,
+.theme-dark .ai-setting-select-search input {
+    color: #e2e8f0;
+}
+.dark .ai-setting-select-empty,
+.theme-dark .ai-setting-select-empty {
+    color: #94a3b8;
+}
 .dark .ai-setting-select-item:hover,
 .theme-dark .ai-setting-select-item:hover {
     border-color: #6366f1;

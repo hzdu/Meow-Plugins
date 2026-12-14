@@ -908,13 +908,17 @@
             </div>
 
             <div id="ai-setting-select-modal" class="modal hidden">
-                <div class="modal-content" style="width: 85%; max-width: 360px;">
+                <div class="modal-content ai-setting-select-modal-content">
                     <div class="modal-header">
                         <h3 id="ai-setting-select-title">选择</h3>
                         <span class="material-icons close-modal" id="close-ai-setting-select-modal">close</span>
                     </div>
                     <div style="padding: 0 0 10px;">
-                        <div id="ai-setting-select-list" style="display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;"></div>
+                        <div class="ai-setting-select-search">
+                            <span class="material-icons">search</span>
+                            <input type="text" id="ai-setting-select-search" placeholder="输入关键字筛选..." autocomplete="off">
+                        </div>
+                        <div id="ai-setting-select-list" class="ai-setting-select-list"></div>
                     </div>
                 </div>
             </div>
