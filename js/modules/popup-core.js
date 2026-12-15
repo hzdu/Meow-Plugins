@@ -183,6 +183,10 @@ const scratchpadArea = document.getElementById("scratchpad-area");
 const spCopyBtn = document.getElementById("sp-copy-btn");
 const spClearBtn = document.getElementById("sp-clear-btn");
 const spStatus = document.getElementById("scratchpad-status");
+const scratchpadBookSelect = document.getElementById("scratchpad-book-select");
+const scratchpadBookAddBtn = document.getElementById("scratchpad-book-add");
+const scratchpadBookRenameBtn = document.getElementById("scratchpad-book-rename");
+const scratchpadBookDeleteBtn = document.getElementById("scratchpad-book-delete");
 const spBtnTitle = document.getElementById("sp-btn-title");
 const spBtnLower = document.getElementById("sp-btn-lower");
 const spBtnUpper = document.getElementById("sp-btn-upper");
@@ -532,6 +536,7 @@ const renderApp = async () => {
             renderAssetsView();
             loadAndRenderNotesList(); 
             updateTabTitleTips();
+            updateScratchpadBookControls();
         });
     }
 

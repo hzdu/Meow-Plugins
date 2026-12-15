@@ -652,22 +652,217 @@ const renderCountdownSummary = () => {
 };
 
 // === 全局暂存板逻辑 ===
+const SCRATCHPAD_BOOKS_STORAGE_KEY = 'meow_popup_scratchpad_books';
+const SCRATCHPAD_ACTIVE_BOOK_STORAGE_KEY = 'meow_popup_scratchpad_active_id';
+let scratchpadBooks = [];
+let activeScratchpadBookId = '';
+let scratchpadReady = false;
+let scratchpadWriteQueue = Promise.resolve();
+let spTimeout;
+
+function createScratchpadBookId() {
+    return `sp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getActiveScratchpadBook() {
+    return scratchpadBooks.find(book => book.id === activeScratchpadBookId) || null;
+}
+
+function getNextScratchpadBookName() {
+    const prefix = meowI18n.t('sp_book_default_name');
+    let index = 1;
+    while (scratchpadBooks.some(book => book.name === `${prefix} ${index}`)) index++;
+    return `${prefix} ${index}`;
+}
+
+function updateScratchpadBookControls() {
+    const ready = scratchpadReady;
+    scratchpadBookSelect.setAttribute('aria-label', meowI18n.t('sp_book_select'));
+    scratchpadBookAddBtn.setAttribute('aria-label', meowI18n.t('sp_book_add'));
+    scratchpadBookRenameBtn.setAttribute('aria-label', meowI18n.t('sp_book_rename'));
+    scratchpadBookDeleteBtn.setAttribute('aria-label', meowI18n.t('sp_book_delete'));
+    scratchpadBookSelect.disabled = !ready;
+    scratchpadBookAddBtn.disabled = !ready;
+    scratchpadBookRenameBtn.disabled = !ready;
+    scratchpadBookDeleteBtn.disabled = !ready || scratchpadBooks.length <= 1;
+    scratchpadBookDeleteBtn.title = scratchpadBooks.length <= 1
+        ? meowI18n.t('sp_book_last_required')
+        : meowI18n.t('sp_book_delete');
+}
+
+function renderScratchpadBookSelect() {
+    scratchpadBookSelect.replaceChildren();
+    scratchpadBooks.forEach(book => {
+        const option = document.createElement('option');
+        option.value = book.id;
+        option.textContent = book.name;
+        scratchpadBookSelect.appendChild(option);
+    });
+    scratchpadBookSelect.value = activeScratchpadBookId;
+    updateScratchpadBookControls();
+}
+
+function persistScratchpadBooks() {
+    const activeBook = getActiveScratchpadBook();
+    const snapshot = {
+        [SCRATCHPAD_BOOKS_STORAGE_KEY]: scratchpadBooks.map(book => ({ ...book })),
+        [SCRATCHPAD_ACTIVE_BOOK_STORAGE_KEY]: activeScratchpadBookId,
+        // 兼容旧版单本数据字段，始终镜像当前选中的内容。
+        meow_scratchpad: activeBook ? activeBook.content : ''
+    };
+    scratchpadWriteQueue = scratchpadWriteQueue.catch(() => {}).then(() => new Promise(resolve => {
+        chrome.storage.local.set(snapshot, () => {
+            if (chrome.runtime.lastError) console.error('Meow: failed to save popup scratchpad books.', chrome.runtime.lastError);
+            resolve();
+        });
+    }));
+    return scratchpadWriteQueue;
+}
+
+function saveScratchpadNow() {
+    clearTimeout(spTimeout);
+    const activeBook = getActiveScratchpadBook();
+    if (!activeBook) return Promise.resolve();
+    activeBook.content = scratchpadArea.value;
+    return persistScratchpadBooks();
+}
+
 const loadScratchpad = async () => {
-    const data = await new Promise(r => chrome.storage.local.get(['meow_scratchpad'], r));
-    if (data.meow_scratchpad) {
-        scratchpadArea.value = data.meow_scratchpad;
+    const data = await new Promise(resolve => chrome.storage.local.get([
+        SCRATCHPAD_BOOKS_STORAGE_KEY,
+        SCRATCHPAD_ACTIVE_BOOK_STORAGE_KEY,
+        'meow_scratchpad'
+    ], resolve));
+
+    const storedBooks = data[SCRATCHPAD_BOOKS_STORAGE_KEY];
+    const seenIds = new Set();
+    scratchpadBooks = Array.isArray(storedBooks) ? storedBooks.reduce((books, item) => {
+        if (!item || typeof item !== 'object') return books;
+        let id = typeof item.id === 'string' && item.id ? item.id : createScratchpadBookId();
+        if (seenIds.has(id)) id = createScratchpadBookId();
+        seenIds.add(id);
+        const name = typeof item.name === 'string' && item.name.trim()
+            ? item.name.trim()
+            : `${meowI18n.t('sp_book_default_name')} ${books.length + 1}`;
+        books.push({ id, name, content: typeof item.content === 'string' ? item.content : '' });
+        return books;
+    }, []) : [];
+
+    if (scratchpadBooks.length === 0) {
+        scratchpadBooks.push({
+            id: createScratchpadBookId(),
+            name: getNextScratchpadBookName(),
+            content: typeof data.meow_scratchpad === 'string' ? data.meow_scratchpad : ''
+        });
     }
+
+    const requestedActiveId = data[SCRATCHPAD_ACTIVE_BOOK_STORAGE_KEY];
+    activeScratchpadBookId = scratchpadBooks.some(book => book.id === requestedActiveId)
+        ? requestedActiveId
+        : scratchpadBooks[0].id;
+    scratchpadArea.value = getActiveScratchpadBook().content;
+    scratchpadArea.disabled = false;
+    scratchpadReady = true;
+    renderScratchpadBookSelect();
+    await persistScratchpadBooks();
 };
 
-let spTimeout;
 scratchpadArea.addEventListener('input', () => {
+    if (!scratchpadReady) return;
+    const activeBook = getActiveScratchpadBook();
+    if (!activeBook) return;
+    activeBook.content = scratchpadArea.value;
     spStatus.innerText = meowI18n.t('sp_saving');
     clearTimeout(spTimeout);
-    spTimeout = setTimeout(() => {
-        chrome.storage.local.set({ 'meow_scratchpad': scratchpadArea.value }, () => {
+    const savedBookId = activeBook.id;
+    spTimeout = setTimeout(async () => {
+        await persistScratchpadBooks();
+        if (activeScratchpadBookId === savedBookId) {
             spStatus.innerText = `${meowI18n.t('sp_saved')} ${new Date().toLocaleTimeString()}`;
-        });
+        }
     }, 500);
+});
+
+window.addEventListener('pagehide', () => {
+    if (scratchpadReady) saveScratchpadNow();
+});
+
+scratchpadBookSelect.addEventListener('change', async () => {
+    if (!scratchpadReady) return;
+    await saveScratchpadNow();
+    const nextBook = scratchpadBooks.find(book => book.id === scratchpadBookSelect.value);
+    if (!nextBook) return;
+    activeScratchpadBookId = nextBook.id;
+    scratchpadArea.value = nextBook.content;
+    spStatus.innerText = '';
+    renderScratchpadBookSelect();
+    await persistScratchpadBooks();
+});
+
+scratchpadBookAddBtn.addEventListener('click', async () => {
+    if (!scratchpadReady) return;
+    await saveScratchpadNow();
+    const name = await showPromptDialog({
+        title: meowI18n.t('sp_book_create_title'),
+        defaultValue: getNextScratchpadBookName(),
+        placeholder: meowI18n.t('sp_book_name_placeholder'),
+        confirmText: meowI18n.t('sp_book_create')
+    });
+    if (!name) return;
+    if (scratchpadBooks.some(book => book.name === name)) {
+        showToast(meowI18n.t('sp_book_duplicate'));
+        return;
+    }
+    const book = { id: createScratchpadBookId(), name, content: '' };
+    scratchpadBooks.push(book);
+    activeScratchpadBookId = book.id;
+    scratchpadArea.value = '';
+    spStatus.innerText = '';
+    renderScratchpadBookSelect();
+    await persistScratchpadBooks();
+    scratchpadArea.focus();
+});
+
+scratchpadBookRenameBtn.addEventListener('click', async () => {
+    if (!scratchpadReady) return;
+    await saveScratchpadNow();
+    const activeBook = getActiveScratchpadBook();
+    if (!activeBook) return;
+    const name = await showPromptDialog({
+        title: meowI18n.t('sp_book_rename_title'),
+        defaultValue: activeBook.name,
+        placeholder: meowI18n.t('sp_book_name_placeholder'),
+        confirmText: meowI18n.t('sp_book_save')
+    });
+    if (!name || name === activeBook.name) return;
+    if (scratchpadBooks.some(book => book.id !== activeBook.id && book.name === name)) {
+        showToast(meowI18n.t('sp_book_duplicate'));
+        return;
+    }
+    activeBook.name = name;
+    renderScratchpadBookSelect();
+    await persistScratchpadBooks();
+});
+
+scratchpadBookDeleteBtn.addEventListener('click', async () => {
+    if (!scratchpadReady || scratchpadBooks.length <= 1) return;
+    await saveScratchpadNow();
+    const activeBook = getActiveScratchpadBook();
+    if (!activeBook) return;
+    const confirmed = await showConfirmDialog({
+        message: meowI18n.t('sp_book_delete_confirm', { name: activeBook.name }),
+        type: 'danger',
+        confirmText: meowI18n.t('sp_book_delete')
+    });
+    if (!confirmed) return;
+    const index = scratchpadBooks.findIndex(book => book.id === activeBook.id);
+    scratchpadBooks.splice(index, 1);
+    const nextBook = scratchpadBooks[Math.min(index, scratchpadBooks.length - 1)];
+    activeScratchpadBookId = nextBook.id;
+    scratchpadArea.value = nextBook.content;
+    spStatus.innerText = '';
+    renderScratchpadBookSelect();
+    await persistScratchpadBooks();
 });
 
 spCopyBtn.addEventListener('click', () => {
@@ -684,7 +879,8 @@ spCopyBtn.addEventListener('click', () => {
 spClearBtn.addEventListener('click', async () => {
     if (await showConfirmDialog({ message: meowI18n.t('sp_confirm_clear'), type: 'warning' })) {
         scratchpadArea.value = "";
-        chrome.storage.local.remove('meow_scratchpad');
+        scratchpadArea.dispatchEvent(new Event('input'));
+        await saveScratchpadNow();
         spStatus.innerText = meowI18n.t('sp_cleared');
     }
 });
@@ -700,4 +896,3 @@ function setupScratchpadTools() {
     spBtnLower.addEventListener('click', () => { if (!scratchpadArea.value) return; scratchpadArea.value = scratchpadArea.value.toLowerCase(); scratchpadArea.dispatchEvent(new Event('input')); });
     spBtnUpper.addEventListener('click', () => { if (!scratchpadArea.value) return; scratchpadArea.value = scratchpadArea.value.toUpperCase(); scratchpadArea.dispatchEvent(new Event('input')); });
 }
-
