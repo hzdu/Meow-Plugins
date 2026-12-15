@@ -1827,6 +1827,52 @@ body.ssh-docking * {
     }
 }
 
+/* 磨砂工作台中的 SSH 面板：统一透明度，避免叠加厚重阴影。 */
+.ssh-activitybar,
+.ssh-dock-rail,
+.ssh-sidebar,
+.ssh-files,
+.ssh-commands,
+.terminal-pane {
+    background: rgba(29, 41, 60, 0.78);
+    border-color: rgba(226, 236, 255, 0.17);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(20px) saturate(130%);
+    backdrop-filter: blur(20px) saturate(130%);
+}
+
+.ssh-sidebar,
+.ssh-files,
+.ssh-commands {
+    background: rgba(29, 41, 60, 0.78);
+}
+
+.pane-head,
+.terminal-chrome,
+.terminal-statusbar {
+    background: rgba(20, 30, 46, 0.66);
+    box-shadow: none;
+}
+
+.terminal-body,
+.terminal-screen,
+.real-terminal {
+    background: rgba(15, 23, 37, 0.94);
+}
+
+.pane-foot {
+    border-color: var(--border);
+    background: linear-gradient(180deg, rgba(29, 41, 60, 0.5), rgba(20, 30, 46, 0.82));
+}
+
+.server-card,
+.command-group,
+.command-item,
+.search-box,
+.terminal-tab {
+    box-shadow: none;
+}
+
 #ssh-cmd-text {
     font-family: var(--font-mono);
     font-size: 12px;
@@ -2763,4 +2809,76 @@ body.ssh-resizing-y * {
     .files-drop-hint {
         display: none;
     }
+}
+
+/* 通用工具浮动层：沿用原面板节点，和终端内的浮动文件窗口共用层级。 */
+.ssh-floating-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.ssh-floating-panel {
+    position: absolute;
+    flex: none;
+    min-width: min(280px, calc(100% - 16px));
+    min-height: min(180px, calc(100% - 16px));
+    max-width: calc(100% - 16px);
+    max-height: calc(100% - 16px);
+    margin: 0;
+    overflow: hidden;
+    resize: both;
+    pointer-events: auto;
+    background: rgba(29, 41, 60, 0.9);
+    border: 1px solid var(--border-strong);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    backdrop-filter: blur(22px) saturate(135%);
+}
+
+.ssh-floating-panel[hidden] {
+    display: none !important;
+}
+
+.panel-float-control {
+    display: none;
+}
+
+.ssh-floating-panel .panel-float-control {
+    display: inline-flex;
+}
+
+.activity-btn.floating::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent-2);
+}
+
+.ssh-dock-preview {
+    z-index: 1100;
+}
+
+.ssh-dock-preview.dock-insert {
+    right: auto;
+    bottom: auto;
+    border: 0;
+    border-radius: 2px;
+    background: var(--accent);
+}
+
+.ssh-dock-preview.dock-insert span {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    white-space: nowrap;
+}
+
+.ssh-dock-preview.dock-floating {
+    border-style: solid;
+    background: rgba(123, 108, 255, 0.1);
 }

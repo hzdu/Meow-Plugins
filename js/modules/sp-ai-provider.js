@@ -348,8 +348,8 @@ function renderAIProviders() {
             `<div class="ai-card-model" data-idx="${i}" title="点击复制 Model"><i class="fa-regular fa-robot"></i><span class="badge">${escapeHtml(m)}</span></div>`
         ).join('');
 
-        const apiType = provider.apiType || 'openai';
-        const typeLabel = apiType === 'anthropic' ? 'Anthropic' : 'OpenAI';
+        const apiType = normalizeAIProviderApiType(provider);
+        const typeLabel = apiType === 'anthropic' ? 'Anthropic' : apiType === 'openai-responses' ? 'OpenAI Responses' : 'OpenAI Chat Completions';
         const typeIcon = apiType === 'anthropic' ? 'fa-clock-rotate-left' : 'fa-microchip';
         const officialLink = provider.officialUrl ? escapeHtml(provider.officialUrl) : '';
         const hasNote = provider.note && provider.note.trim();
@@ -475,7 +475,7 @@ function openAIModal(provider) {
         editingAiId = provider.id;
         aiProviderModalTitle.textContent = '编辑 Provider';
         aiProviderTitleInput.value = provider.title || '';
-        aiProviderTypeInput.value = provider.apiType || 'openai';
+        aiProviderTypeInput.value = normalizeAIProviderApiType(provider);
         aiProviderOfficialInput.value = provider.officialUrl || '';
         const urls = Array.isArray(provider.baseUrls) ? provider.baseUrls : (provider.baseUrl ? [provider.baseUrl] : []);
         aiProviderUrlInput.value = urls.join('\n');
@@ -502,7 +502,7 @@ function exportAIProviders() {
     }
     const data = myAiProviders.map(p => ({
         title: p.title,
-        apiType: p.apiType,
+        apiType: normalizeAIProviderApiType(p),
         officialUrl: p.officialUrl,
         baseUrls: p.baseUrls,
         key: p.key,
@@ -538,7 +538,7 @@ function importAIProviders() {
                     myAiProviders.push({
                         id: Date.now() + Math.random(),
                         title: p.title || '',
-                        apiType: p.apiType || 'openai',
+                        apiType: normalizeAIProviderApiType(p),
                         officialUrl: p.officialUrl || '',
                         baseUrls: Array.isArray(p.baseUrls) ? p.baseUrls : (p.baseUrl ? [p.baseUrl] : []),
                         key: p.key || '',
@@ -660,6 +660,8 @@ async function applyProviderToAISetting(provider) {
     }
 
     myAiSetting.providerTitle = provider.title || '';
+    myAiSetting.apiType = normalizeAIProviderApiType(provider);
+    delete myAiSetting.financeApiFormat;
 
     // 保存函数：写入 storage
     const doSave = () => {
@@ -708,7 +710,7 @@ function buildModelsEndpointCandidates(rawUrl, apiType) {
     // 用户已直接粘贴了 models 端点
     if (/\/models?$/i.test(b)) return [b];
     // 去掉可能粘贴的完整请求端点
-    b = b.replace(/\/(chat\/completions|messages)$/i, '');
+    b = b.replace(/\/(chat\/completions|responses|messages)$/i, '');
     // 末尾已有版本段（/v1、/v2…）时按同版本补 /models，否则按 /v1 补，避免拼出 /v2/v1/models
     const hasVersion = /\/v\d+[a-z0-9.]*$/i.test(b);
     const list = [hasVersion ? b + '/models' : b + '/v1/models'];
@@ -1023,6 +1025,7 @@ function setupAILogic() {
                 if (idx !== -1) {
                     myAiProviders[idx].title = title;
                     myAiProviders[idx].apiType = apiType;
+                    delete myAiProviders[idx].financeApiFormat;
                     myAiProviders[idx].officialUrl = officialUrl;
                     myAiProviders[idx].baseUrls = baseUrls;
                     myAiProviders[idx].key = key;

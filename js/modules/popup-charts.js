@@ -1563,7 +1563,7 @@ async function readFinanceAIConfig() {
         throw new Error('请先在「设置-AI Setting」中配置 Model ID');
     }
 
-    return { baseUrl, modelId, apiKey };
+    return { baseUrl, modelId, apiKey, apiType: normalizeAIProviderApiType(setting) };
 }
 
 // 流式展示用的文本：过滤思考标签，并隐藏被切到一半的标签开头
@@ -1594,6 +1594,174 @@ function createFinanceStreamWriter(el, scrollContainer) {
     };
 }
 
+function resolveFinanceResponsesUrl(baseUrl) {
+    const trimmed = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!trimmed) return '';
+    if (/\/responses$/i.test(trimmed)) return trimmed;
+    if (/\/chat\/completions$/i.test(trimmed)) return trimmed.replace(/\/chat\/completions$/i, '/responses');
+    if (/\/v\d+[a-z0-9.]*$/i.test(trimmed)) return trimmed + '/responses';
+    return trimmed + '/v1/responses';
+}
+
+function getFinanceResponsesText(data) {
+    if (!data || typeof data !== 'object') return '';
+    if (typeof data.output_text === 'string') return data.output_text;
+    return (Array.isArray(data.output) ? data.output : []).flatMap(item =>
+        Array.isArray(item.content) ? item.content : []
+    ).filter(part => part && (part.type === 'output_text' || part.type === 'refusal' || typeof part.text === 'string'))
+        .map(part => typeof part.text === 'string' ? part.text : (part.refusal || '')).join('');
+}
+
+function isResponsesOnlyEndpointError(errorText) {
+    const text = String(errorText || '');
+    return /responses api/i.test(text) && (
+        /only supports|supports only|does not support|not support/i.test(text) ||
+        /只支持|仅支持|不支持/i.test(text)
+    );
+}
+
+async function rememberFinanceApiType(aiConfig, apiType) {
+    try {
+        const result = await chrome.storage.local.get(['meow_ai_setting']);
+        const setting = result.meow_ai_setting || {};
+        const normalizeUrl = value => String(value || '').trim().replace(/\/+$/, '');
+        if (normalizeUrl(setting.baseUrl) !== normalizeUrl(aiConfig.baseUrl) ||
+            setting.modelId !== aiConfig.modelId || setting.apiKey !== aiConfig.apiKey) return;
+        setting.apiType = apiType;
+        delete setting.financeApiFormat;
+        await chrome.storage.local.set({ meow_ai_setting: setting });
+    } catch (e) {
+        console.warn('无法记住本月收支报表 API 协议:', e);
+    }
+}
+
+// OpenAI Responses API 的 SSE 事件名与 Chat Completions 不同。
+// 服务端不支持流式时退化为一次性 JSON 返回。
+async function streamFinanceResponses(options) {
+    const {
+        messages, config, maxTokens = 1024, onDelta
+    } = options || {};
+    const aiConfig = config || await readFinanceAIConfig();
+    const apiUrl = resolveFinanceResponsesUrl(aiConfig.baseUrl);
+    const instructions = messages.find(message => message.role === 'system')?.content;
+    const input = messages.filter(message => message.role !== 'system')
+        .map(message => ({ role: message.role, content: message.content }));
+    const emit = raw => {
+        if (typeof onDelta === 'function') onDelta(toFinanceDisplayText(raw), raw);
+    };
+    const requestBody = useStream => JSON.stringify({
+        model: aiConfig.modelId,
+        ...(instructions ? { instructions } : {}),
+        input,
+        max_output_tokens: maxTokens,
+        stream: useStream
+    });
+
+    const controller = new AbortController();
+    activeFinanceStreams.add(controller);
+    try {
+        const send = useStream => fetch(apiUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${aiConfig.apiKey}`,
+                'Accept': useStream ? 'text/event-stream' : 'application/json'
+            },
+            body: requestBody(useStream),
+            signal: controller.signal
+        });
+
+        let response = await send(true);
+        if (!response.ok) {
+            const errText = await response.text().catch(() => '');
+            if ((response.status === 400 || response.status === 422) && /stream/i.test(errText)) {
+                response = await send(false);
+                if (!response.ok) {
+                    const retryErr = await response.text().catch(() => '');
+                    throw new Error(`API 请求失败 (${response.status}): ${retryErr}`);
+                }
+            } else {
+                throw new Error(`API 请求失败 (${response.status}): ${errText}`);
+            }
+        }
+
+        const contentType = (response.headers.get('content-type') || '').toLowerCase();
+        const useSse = !!response.body && typeof response.body.getReader === 'function' && contentType.includes('text/event-stream');
+        if (!useSse) {
+            const data = await response.json().catch(() => null);
+            if (!data) throw new Error('AI 返回内容解析失败');
+            if (data.error || data.type === 'error' || data.status === 'failed') {
+                const error = data.error || data.response?.error || data;
+                throw new Error(`API 返回错误：${error.message || JSON.stringify(error)}`);
+            }
+            const text = getFinanceResponsesText(data);
+            emit(text);
+            return stripAIThinking(text) || 'AI 返回内容为空';
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let lineBuffer = '';
+        let raw = '';
+        let finished = false;
+        const handleLine = line => {
+            const trimmed = line.replace(/\r$/, '');
+            if (!trimmed.startsWith('data:')) return;
+            const payload = trimmed.slice(5).trim();
+            if (!payload || payload === '[DONE]') return;
+            let event;
+            try { event = JSON.parse(payload); } catch (e) { return; }
+            if (event.type === 'error' || event.error || event.type === 'response.failed') {
+                const error = event.error || event.response?.error || event.response?.status_details?.error;
+                throw new Error(`API 返回错误：${error?.message || event.message || JSON.stringify(error || event)}`);
+            }
+            if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+                raw += event.delta;
+                emit(raw);
+            } else if (event.type === 'response.refusal.delta' && typeof event.delta === 'string') {
+                raw += event.delta;
+                emit(raw);
+            } else if (event.type === 'response.completed') {
+                if (!raw) {
+                    raw = getFinanceResponsesText(event.response);
+                    if (raw) emit(raw);
+                }
+                finished = true;
+            } else if (event.type === 'response.incomplete') {
+                if (!raw) {
+                    raw = getFinanceResponsesText(event.response);
+                    if (raw) emit(raw);
+                }
+                if (!raw) {
+                    const reason = event.response?.incomplete_details?.reason;
+                    throw new Error(`Responses 输出未完成${reason ? `：${reason}` : ''}`);
+                }
+                finished = true;
+            }
+        };
+
+        try {
+            while (!finished) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                lineBuffer += decoder.decode(value, { stream: true });
+                let nl;
+                while (!finished && (nl = lineBuffer.indexOf('\n')) !== -1) {
+                    const line = lineBuffer.slice(0, nl);
+                    lineBuffer = lineBuffer.slice(nl + 1);
+                    handleLine(line);
+                }
+            }
+            if (lineBuffer.trim()) handleLine(lineBuffer);
+        } finally {
+            try { reader.cancel(); } catch (e) { /* 已结束 */ }
+        }
+        return stripAIThinking(raw) || 'AI 返回内容为空';
+    } finally {
+        activeFinanceStreams.delete(controller);
+    }
+}
+
 // 以 SSE 流式方式请求 OpenAI 兼容的 chat/completions；
 // 服务端不支持流式时自动退化为一次性返回。onDelta(可见文本, 原始文本)
 async function streamFinanceCompletion(options) {
@@ -1602,6 +1770,9 @@ async function streamFinanceCompletion(options) {
     } = options || {};
 
     const aiConfig = config || await readFinanceAIConfig();
+    if (normalizeAIProviderApiType(aiConfig) === 'openai-responses') {
+        return streamFinanceResponses({ ...options, config: aiConfig });
+    }
     const apiUrl = resolveChatCompletionsUrl(aiConfig.baseUrl);
 
     const emit = (raw) => {
@@ -1635,6 +1806,11 @@ async function streamFinanceCompletion(options) {
 
         if (!response.ok) {
             const errText = await response.text().catch(() => '');
+            if (isResponsesOnlyEndpointError(errText)) {
+                const responsesConfig = { ...aiConfig, apiType: 'openai-responses' };
+                await rememberFinanceApiType(aiConfig, 'openai-responses');
+                return streamFinanceResponses({ ...options, config: responsesConfig });
+            }
             // 个别服务不支持 stream 参数：去掉流式参数再试一次
             if ((response.status === 400 || response.status === 422) && /stream/i.test(errText)) {
                 response = await send(false);
@@ -3120,4 +3296,3 @@ document.querySelectorAll('.copy-btn').forEach(btn => {
         }
     });
 });
-

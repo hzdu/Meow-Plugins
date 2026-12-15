@@ -19,6 +19,11 @@
     var DOCK_DEFAULT_SIZE = { left: 280, right: 280, top: 280, bottom: 280 };
     var DOCK_MIN_SIZE = { left: 200, right: 200, top: 180, bottom: 180 };
     var DOCK_MAX_SIZE = { left: 520, right: 520, top: 480, bottom: 480 };
+    var FLOAT_DEFAULT_SIZE = {
+        servers: { width: 360, height: 520 },
+        files: { width: 440, height: 560 },
+        commands: { width: 380, height: 500 }
+    };
     var TERMINAL_MIN_WIDTH = 360;
     var TERMINAL_MIN_HEIGHT = 260;
 
@@ -39,10 +44,11 @@
         cmdCollapsed: {},
         search: '',
         panels: {
-            servers: { open: true, dock: 'left' },
-            files: { open: false, dock: 'left' },
-            commands: { open: false, dock: 'left' }
+            servers: { open: true, dock: 'left', floating: false, floatRect: null },
+            files: { open: false, dock: 'left', floating: false, floatRect: null },
+            commands: { open: false, dock: 'left', floating: false, floatRect: null }
         },
+        dockOrder: { left: ['servers', 'files', 'commands'], right: [], top: [], bottom: [] },
         dockSizes: { left: 280, right: 280, top: 280, bottom: 280 },
         sidebarCollapsed: false
     };
@@ -51,6 +57,8 @@
     var sidebarDrag = null;
     var dockDrag = null;
     var layoutResizeObserver = null;
+    var floatingResizeObserver = null;
+    var floatingSaveTimer = null;
     var suppressCommandClickUntil = 0;
     var suppressActivityClickUntil = 0;
     var suppressActivityClickKey = '';
@@ -190,17 +198,176 @@
         return $('ssh-dock-' + dock);
     }
 
+    function normalizeDockOrder(savedOrder, panels) {
+        var order = {};
+        SIDEBAR_DOCKS.forEach(function (dock) {
+            var saved = savedOrder && Array.isArray(savedOrder[dock]) ? savedOrder[dock] : [];
+            var keys = [];
+            saved.concat(PANEL_KEYS).forEach(function (key) {
+                if (PANEL_KEYS.indexOf(key) < 0 || keys.indexOf(key) >= 0) return;
+                if (panels[key] && panels[key].dock === dock) keys.push(key);
+            });
+            order[dock] = keys;
+        });
+        return order;
+    }
+
+    function orderedPanelKeys() {
+        ui.dockOrder = normalizeDockOrder(ui.dockOrder, ui.panels);
+        return SIDEBAR_DOCKS.reduce(function (keys, dock) {
+            return keys.concat(ui.dockOrder[dock]);
+        }, []);
+    }
+
+    function syncChildOrder(container, nodes, selector, endNode) {
+        if (!container) return;
+        nodes.forEach(function (node, index) {
+            var current = Array.prototype.filter.call(container.children, function (child) {
+                return child.matches(selector);
+            });
+            var before = current[index] || endNode || null;
+            if (before !== node) container.insertBefore(node, before);
+        });
+    }
+
+    function isPanelVisible(key) {
+        var panel = panelState(key);
+        return !!(panel && panel.open && (panel.floating || !ui.sidebarCollapsed));
+    }
+
     function isDockVisible(dock) {
         return PANEL_KEYS.some(function (key) {
             var panel = panelState(key);
-            return !!(panel && panel.open && !ui.sidebarCollapsed && panel.dock === dock);
+            return !!(isPanelVisible(key) && !panel.floating && panel.dock === dock);
         });
     }
 
     function isDockAssigned(dock) {
         return PANEL_KEYS.some(function (key) {
             var panel = panelState(key);
-            return !!(panel && panel.dock === dock);
+            return !!(panel && !panel.floating && panel.dock === dock);
+        });
+    }
+
+    function floatingBounds() {
+        var host = $('ssh-floating-layer') || $('ssh-layout');
+        var rect = host && host.getBoundingClientRect();
+        return {
+            left: rect ? rect.left : 0,
+            top: rect ? rect.top : 0,
+            width: rect && rect.width > 0 ? rect.width : Math.max(1, window.innerWidth - 32),
+            height: rect && rect.height > 0 ? rect.height : Math.max(1, window.innerHeight - 108)
+        };
+    }
+
+    function clampFloatingRect(key, rect) {
+        var bounds = floatingBounds();
+        var defaults = FLOAT_DEFAULT_SIZE[key] || FLOAT_DEFAULT_SIZE.servers;
+        var saved = rect && typeof rect === 'object' ? rect : {};
+        function finiteValue(value, fallback) {
+            return value != null && isFinite(Number(value)) ? Number(value) : fallback;
+        }
+        var maxWidth = Math.max(1, bounds.width - 16);
+        var maxHeight = Math.max(1, bounds.height - 16);
+        var width = Math.min(maxWidth, Math.max(Math.min(280, maxWidth), finiteValue(saved.width, defaults.width)));
+        var height = Math.min(maxHeight, Math.max(Math.min(180, maxHeight), finiteValue(saved.height, defaults.height)));
+        return {
+            left: Math.round(Math.min(Math.max(8, bounds.width - width - 8), Math.max(8, finiteValue(saved.left, 64)))),
+            top: Math.round(Math.min(Math.max(8, bounds.height - height - 8), Math.max(8, finiteValue(saved.top, 40)))),
+            width: Math.round(width),
+            height: Math.round(height)
+        };
+    }
+
+    function applyFloatingRect(key, rect) {
+        var panel = panelElement(key);
+        var state = panelState(key);
+        if (!panel || !state) return;
+        var next = clampFloatingRect(key, rect);
+        state.floatRect = next;
+        panel.style.left = next.left + 'px';
+        panel.style.top = next.top + 'px';
+        panel.style.width = next.width + 'px';
+        panel.style.height = next.height + 'px';
+        return next;
+    }
+
+    function raiseFloatingPanel(key) {
+        var panel = panelElement(key);
+        if (panel && panelState(key) && panelState(key).floating) {
+            panel.style.zIndex = String(++fileWindowZ);
+        }
+    }
+
+    function initFloatingPanels() {
+        if (typeof ResizeObserver === 'function') {
+            floatingResizeObserver = new ResizeObserver(function (entries) {
+                var changed = false;
+                entries.forEach(function (entry) {
+                    var panel = entry.target;
+                    var key = panel.getAttribute('data-panel');
+                    var state = panelState(key);
+                    if (!state || !state.floating || panel.hidden || !panel.offsetWidth || !panel.offsetHeight) return;
+                    var rect = state.floatRect || {};
+                    if (rect.width === panel.offsetWidth && rect.height === panel.offsetHeight) return;
+                    applyFloatingRect(key, {
+                        left: rect.left, top: rect.top,
+                        width: panel.offsetWidth, height: panel.offsetHeight
+                    });
+                    changed = true;
+                });
+                updatePanelDensity();
+                if (changed) {
+                    clearTimeout(floatingSaveTimer);
+                    floatingSaveTimer = setTimeout(saveUi, 150);
+                }
+            });
+        }
+
+        PANEL_KEYS.forEach(function (key) {
+            var panel = panelElement(key);
+            if (!panel) return;
+            var head = panel.querySelector('.pane-head');
+            var actions = head && head.querySelector('.pane-actions');
+            if (actions) {
+                var redock = document.createElement('button');
+                redock.type = 'button';
+                redock.className = 'icon-ghost panel-float-control';
+                redock.title = '恢复停靠';
+                redock.setAttribute('aria-label', '恢复停靠');
+                redock.innerHTML = '<i class="fa-regular fa-thumbtack"></i>';
+                redock.addEventListener('click', function () {
+                    var state = panelState(key);
+                    if (state) setPanelDock(key, state.dock, true);
+                });
+                actions.appendChild(redock);
+                if (key !== 'files') {
+                    var close = document.createElement('button');
+                    close.type = 'button';
+                    close.className = 'icon-ghost panel-float-control';
+                    close.title = '收起浮动窗口';
+                    close.setAttribute('aria-label', '收起浮动窗口');
+                    close.innerHTML = '<i class="fa-regular fa-xmark"></i>';
+                    close.addEventListener('click', function () { setPanelOpen(key, false); });
+                    actions.appendChild(close);
+                }
+            }
+            panel.addEventListener('pointerdown', function () { raiseFloatingPanel(key); }, true);
+            panel.addEventListener('focusin', function () { raiseFloatingPanel(key); });
+            if (floatingResizeObserver) {
+                floatingResizeObserver.observe(panel);
+            }
+        });
+
+        function fitFloatingPanels() {
+            PANEL_KEYS.forEach(function (key) {
+                var state = panelState(key);
+                if (state && state.floating) applyFloatingRect(key, state.floatRect);
+            });
+        }
+        window.addEventListener('resize', fitFloatingPanels);
+        document.addEventListener('meow:tabchange', function (e) {
+            if (e.detail && e.detail.tab === 'ssh') fitFloatingPanels();
         });
     }
 
@@ -323,24 +490,21 @@
     function updateActivityButtons() {
         Array.prototype.forEach.call(document.querySelectorAll('#ssh-layout .activity-btn[data-view]'), function (btn) {
             var key = btn.getAttribute('data-view');
-            var panel = panelState(key);
-            var active = !ui.sidebarCollapsed && !!(panel && panel.open);
+            var active = isPanelVisible(key);
             btn.classList.toggle('active', active);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
 
         var filesBtn = $('btn-terminal-files');
         if (filesBtn) {
-            var filesPanel = panelState('files');
-            var filesActive = !ui.sidebarCollapsed && !!(filesPanel && filesPanel.open);
+            var filesActive = isPanelVisible('files');
             filesBtn.classList.toggle('active', filesActive);
             filesBtn.setAttribute('aria-pressed', filesActive ? 'true' : 'false');
         }
 
         var cmdBtn = $('btn-toggle-commands');
         if (cmdBtn) {
-            var cmdPanel = panelState('commands');
-            var cmdActive = !ui.sidebarCollapsed && !!(cmdPanel && cmdPanel.open);
+            var cmdActive = isPanelVisible('commands');
             cmdBtn.classList.toggle('active', cmdActive);
             cmdBtn.setAttribute('aria-pressed', cmdActive ? 'true' : 'false');
         }
@@ -368,22 +532,31 @@
         var rails = { left: leftRail, right: rightRail, top: topRail, bottom: bottomRail };
         var spacers = { left: leftSpacer, right: rightSpacer, top: null, bottom: null };
         var assigned = { left: false, right: false, top: false, bottom: false };
+        var buttons = { left: [], right: [], top: [], bottom: [] };
 
-        PANEL_KEYS.forEach(function (key) {
+        orderedPanelKeys().forEach(function (key) {
             var btn = document.querySelector('#ssh-layout .activity-btn[data-view="' + key + '"]');
             if (!btn) return;
             var panel = panelState(key);
-            var dock = panel && SIDEBAR_DOCKS.indexOf(panel.dock) >= 0 ? panel.dock : 'left';
-            var target = rails[dock] || leftRail;
-            var spacer = spacers[dock];
+            var dock = panel && !panel.floating && SIDEBAR_DOCKS.indexOf(panel.dock) >= 0 ? panel.dock : 'left';
 
-            btn.setAttribute('data-dock', dock);
+            btn.setAttribute('data-dock', panel && panel.floating ? 'floating' : dock);
+            btn.classList.toggle('floating', !!(panel && panel.floating));
             btn.hidden = false;
-            if (btn.parentNode !== target) {
-                if (spacer && spacer.parentNode === target) target.insertBefore(btn, spacer);
-                else target.appendChild(btn);
-            }
+            buttons[dock].push(btn);
             assigned[dock] = true;
+        });
+
+        // 先迁移跨边的图标，再只移动顺序变化的节点，保留其余按钮的焦点。
+        SIDEBAR_DOCKS.forEach(function (dock) {
+            var rail = rails[dock];
+            if (!rail) return;
+            buttons[dock].forEach(function (btn) {
+                if (btn.parentNode !== rail) rail.insertBefore(btn, spacers[dock]);
+            });
+        });
+        SIDEBAR_DOCKS.forEach(function (dock) {
+            syncChildOrder(rails[dock], buttons[dock], '.activity-btn[data-view]', spacers[dock]);
         });
 
         if (rightRail) rightRail.hidden = !assigned.right || !!ui.sidebarCollapsed;
@@ -399,17 +572,32 @@
             bottom: dockElement('bottom')
         };
 
-        PANEL_KEYS.forEach(function (key) {
+        orderedPanelKeys().forEach(function (key) {
             var panel = panelElement(key);
             var state = panelState(key);
             if (!panel || !state) return;
             var dock = SIDEBAR_DOCKS.indexOf(state.dock) >= 0 ? state.dock : 'left';
             state.dock = dock;
-            var container = containers[dock];
+            var container = state.floating ? $('ssh-floating-layer') : containers[dock];
             if (container && panel.parentNode !== container) container.appendChild(panel);
             panel.setAttribute('data-panel', key);
-            panel.setAttribute('data-dock', dock);
-            var visible = !!state.open && !ui.sidebarCollapsed;
+            panel.setAttribute('data-dock', state.floating ? 'floating' : dock);
+            panel.classList.toggle('ssh-floating-panel', !!state.floating);
+            if (state.floating) {
+                panel.setAttribute('role', 'dialog');
+                panel.setAttribute('aria-label', (PANEL_NAMES[key] || '工作台面板') + '浮动窗口');
+                applyFloatingRect(key, state.floatRect);
+                if (!panel.style.zIndex) raiseFloatingPanel(key);
+            } else {
+                panel.removeAttribute('role');
+                panel.setAttribute('aria-label', PANEL_NAMES[key]);
+                ['left', 'top', 'width', 'height', 'z-index'].forEach(function (name) {
+                    panel.style.removeProperty(name);
+                });
+            }
+            var head = panel.querySelector('.pane-head');
+            if (head) head.title = '拖动可在侧栏排序或四边停靠；拖到非停靠区域变为浮动窗口';
+            var visible = isPanelVisible(key);
             panel.hidden = !visible;
             panel.setAttribute('aria-hidden', visible ? 'false' : 'true');
         });
@@ -417,6 +605,10 @@
         SIDEBAR_DOCKS.forEach(function (dock) {
             var container = containers[dock];
             if (!container) return;
+            var panels = ui.dockOrder[dock].filter(function (key) {
+                return !panelState(key).floating;
+            }).map(panelElement).filter(Boolean);
+            syncChildOrder(container, panels, '[data-panel]');
             var visible = isDockVisible(dock);
             var assigned = isDockAssigned(dock);
             var show = (dock === 'top' || dock === 'bottom')
@@ -434,8 +626,7 @@
         updatePanelDensity();
 
         if (files) {
-            var filesPanel = panelState('files');
-            files.open = !!(filesPanel && filesPanel.open && !ui.sidebarCollapsed);
+            files.open = isPanelVisible('files');
         }
     }
 
@@ -456,9 +647,12 @@
 
         if (!next && !PANEL_KEYS.some(function (key) {
             var panel = panelState(key);
-            return !!(panel && panel.open);
+            return !!(panel && panel.open && !panel.floating);
         })) {
-            var first = panelState('servers');
+            var firstKey = orderedPanelKeys().filter(function (key) {
+                return !panelState(key).floating;
+            })[0];
+            var first = panelState(firstKey);
             if (first) first.open = true;
         }
 
@@ -474,10 +668,11 @@
         var panel = panelState(key);
         if (!panel) return;
         var next = !!open;
-        var changed = panel.open !== next || (next && ui.sidebarCollapsed);
+        var changed = panel.open !== next || (next && !panel.floating && ui.sidebarCollapsed);
         panel.open = next;
-        if (next && ui.sidebarCollapsed) ui.sidebarCollapsed = false;
+        if (next && !panel.floating && ui.sidebarCollapsed) ui.sidebarCollapsed = false;
         syncPanelLayout();
+        if (next) raiseFloatingPanel(key);
         if (next && key === 'files' && files) syncFileBrowser(files, true);
         if (!opts.skipSave && changed) saveUi();
     }
@@ -485,10 +680,11 @@
     function togglePanel(key) {
         var panel = panelState(key);
         if (!panel) return;
-        if (ui.sidebarCollapsed) {
+        if (ui.sidebarCollapsed && !panel.floating) {
             ui.sidebarCollapsed = false;
             panel.open = true;
             syncPanelLayout();
+            raiseFloatingPanel(key);
             if (files && panelState('files') && panelState('files').open) syncFileBrowser(files, true);
             saveUi();
             return;
@@ -509,14 +705,37 @@
         if (!opts.skipSave) saveUi();
     }
 
-    function setPanelDock(key, dock, persist) {
+    function setPanelDock(key, dock, persist, beforeKey) {
         var panel = panelState(key);
         if (!panel || SIDEBAR_DOCKS.indexOf(dock) < 0) return;
+        var wasVisible = isPanelVisible(key);
         panel.dock = dock;
+        panel.floating = false;
         panel.open = true;
         ui.sidebarCollapsed = false;
+        ui.dockOrder = normalizeDockOrder(ui.dockOrder, ui.panels);
+        if (beforeKey !== undefined) {
+            var order = ui.dockOrder[dock].filter(function (item) { return item !== key; });
+            var index = order.indexOf(beforeKey);
+            order.splice(index >= 0 ? index : order.length, 0, key);
+            ui.dockOrder[dock] = order;
+        }
         syncPanelLayout();
-        if (key === 'files' && files) syncFileBrowser(files, true);
+        if (key === 'files' && files && !wasVisible) syncFileBrowser(files, true);
+        if (persist) saveUi();
+    }
+
+    function setPanelFloating(key, rect, persist) {
+        var panel = panelState(key);
+        if (!panel) return;
+        var wasVisible = isPanelVisible(key);
+        panel.floating = true;
+        panel.open = true;
+        panel.floatRect = clampFloatingRect(key, rect || panel.floatRect);
+        syncPanelLayout();
+        raiseFloatingPanel(key);
+        // 保留原文件浏览器与传输队列；浮动只改变摆放位置。
+        if (key === 'files' && files && !wasVisible) syncFileBrowser(files);
         if (persist) saveUi();
     }
 
@@ -605,7 +824,7 @@
         }
     }
 
-    // 拖动各面板标题栏，把该面板停靠到上 / 下 / 左 / 右边缘
+    // 标题栏和活动栏图标共用拖放：四边停靠 / 同侧排序 / 自由浮动。
     function initPanelDock() {
         var layout = $('ssh-layout');
         var preview = $('ssh-dock-preview');
@@ -614,51 +833,151 @@
 
         var dockLabels = { left: '停靠到左侧', right: '停靠到右侧', top: '停靠到上方', bottom: '停靠到下方' };
 
-        function showPreview(dock, key) {
-            preview.classList.remove('hidden', 'dock-left', 'dock-right', 'dock-top', 'dock-bottom');
-            preview.classList.add('dock-' + dock);
-            preview.setAttribute('data-dock', dock);
-            if (label) {
-                label.textContent = (PANEL_NAMES[key] || '面板') + ' · ' + (dockLabels[dock] || '停靠');
+        function hidePreview() {
+            preview.classList.add('hidden');
+            preview.classList.remove('dock-left', 'dock-right', 'dock-top', 'dock-bottom', 'dock-insert', 'dock-floating');
+            preview.removeAttribute('data-dock');
+            preview.style.cssText = '';
+        }
+
+        function containsPoint(rect, x, y) {
+            return rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+        }
+
+        function insertionTarget(dock, rect, nodes, vertical, x, y, fromRail) {
+            var before = null;
+            var position = vertical ? rect.top : rect.left;
+            var cursor = vertical ? y : x;
+            var candidates = nodes.filter(function (node) {
+                var key = node.getAttribute(fromRail ? 'data-view' : 'data-panel');
+                var state = panelState(key);
+                return key !== dockDrag.panelKey && state && !state.floating && !node.hidden;
+            });
+            candidates.some(function (node) {
+                var box = node.getBoundingClientRect();
+                var midpoint = vertical ? box.top + box.height / 2 : box.left + box.width / 2;
+                if (cursor < midpoint) {
+                    before = node.getAttribute(fromRail ? 'data-view' : 'data-panel');
+                    position = vertical ? box.top : box.left;
+                    return true;
+                }
+                position = vertical ? box.bottom : box.right;
+                return false;
+            });
+            return {
+                dock: dock,
+                beforeKey: before,
+                marker: candidates.length ? {
+                    left: vertical ? rect.left : position - 2,
+                    top: vertical ? position - 2 : rect.top,
+                    width: vertical ? rect.width : 4,
+                    height: vertical ? 4 : rect.height
+                } : null
+            };
+        }
+
+        function resolveDrop(x, y) {
+            var rect = layout.getBoundingClientRect();
+            if (!containsPoint(rect, x, y)) return null;
+            // 先命中活动栏和实际侧栏，再考虑空边缘；支持同侧任意位置插入。
+            var railIds = { left: 'ssh-activitybar', right: 'ssh-activitybar-right', top: 'ssh-dock-rail-top', bottom: 'ssh-dock-rail-bottom' };
+            for (var i = 0; i < SIDEBAR_DOCKS.length; i++) {
+                var dock = SIDEBAR_DOCKS[i];
+                var rail = $(railIds[dock]);
+                var railRect = rail && !rail.hidden ? rail.getBoundingClientRect() : null;
+                if (railRect && containsPoint(railRect, x, y)) {
+                    return insertionTarget(dock, railRect,
+                        Array.prototype.slice.call(rail.querySelectorAll('.activity-btn[data-view]')),
+                        railRect.height > railRect.width, x, y, true);
+                }
+                var container = dockElement(dock);
+                var box = container && !container.hidden ? container.getBoundingClientRect() : null;
+                if (box && containsPoint(box, x, y)) {
+                    return insertionTarget(dock, box,
+                        Array.prototype.slice.call(container.children).filter(function (node) { return node.hasAttribute('data-panel'); }),
+                        dock === 'left' || dock === 'right', x, y, false);
+                }
+            }
+            var edgeWidth = Math.min(100, rect.width * 0.14);
+            var edgeHeight = Math.min(80, rect.height * 0.16);
+            var edges = [
+                { dock: 'left', value: (x - rect.left) / edgeWidth },
+                { dock: 'right', value: (rect.right - x) / edgeWidth },
+                { dock: 'top', value: (y - rect.top) / edgeHeight },
+                { dock: 'bottom', value: (rect.bottom - y) / edgeHeight }
+            ];
+            edges.sort(function (a, b) { return a.value - b.value; });
+            return edges[0].value <= 1 ? { dock: edges[0].dock, beforeKey: null } : null;
+        }
+
+        function floatingDropRect(x, y) {
+            var bounds = floatingBounds();
+            return clampFloatingRect(dockDrag.panelKey, {
+                left: x - bounds.left - dockDrag.grabX,
+                top: y - bounds.top - dockDrag.grabY,
+                width: dockDrag.width,
+                height: dockDrag.height
+            });
+        }
+
+        function showPreview(target, x, y) {
+            hidePreview();
+            preview.classList.remove('hidden');
+            var key = dockDrag.panelKey;
+            if (target) {
+                preview.setAttribute('data-dock', target.dock);
+                preview.classList.add('dock-' + target.dock);
+                if (target.marker) {
+                    var layoutRect = layout.getBoundingClientRect();
+                    preview.classList.add('dock-insert');
+                    preview.style.left = (target.marker.left - layoutRect.left) + 'px';
+                    preview.style.top = (target.marker.top - layoutRect.top) + 'px';
+                    preview.style.width = target.marker.width + 'px';
+                    preview.style.height = target.marker.height + 'px';
+                }
+                if (label) label.textContent = PANEL_NAMES[key] + ' · ' + (target.marker ? '插入此处' : dockLabels[target.dock]);
+            } else {
+                var rect = floatingDropRect(x, y);
+                preview.classList.add('dock-floating');
+                preview.style.left = rect.left + 'px';
+                preview.style.top = rect.top + 'px';
+                preview.style.width = rect.width + 'px';
+                preview.style.height = rect.height + 'px';
+                if (label) label.textContent = PANEL_NAMES[key] + ' · 浮动窗口';
             }
         }
 
-        function hidePreview() {
-            preview.classList.add('hidden');
-            preview.classList.remove('dock-left', 'dock-right', 'dock-top', 'dock-bottom');
-            preview.removeAttribute('data-dock');
-        }
-
-        function resolveDock(clientX, clientY) {
-            var rect = layout.getBoundingClientRect();
-            if (!rect.width || !rect.height) return null;
-            if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
-
-            var edges = [
-                { dock: 'left', value: (clientX - rect.left) / rect.width },
-                { dock: 'right', value: (rect.right - clientX) / rect.width },
-                { dock: 'top', value: (clientY - rect.top) / rect.height },
-                { dock: 'bottom', value: (rect.bottom - clientY) / rect.height }
-            ];
-            edges.sort(function (a, b) { return a.value - b.value; });
-            return edges[0].value <= 0.3 ? edges[0].dock : null;
-        }
-
-        layout.addEventListener('pointerdown', function (e) {
-            if (e.button !== 0) return;
-            var head = e.target && e.target.closest ? e.target.closest('.pane-head') : null;
-            var panel = head && head.closest ? head.closest('[data-panel]') : null;
-            if (!head || !panel || !layout.contains(head)) return;
-            if (e.target.closest('button, input, select, textarea, a')) return;
+        function startDrag(e, key, handle, fromActivity) {
+            if (e.button !== 0 || dockDrag || sidebarDrag || PANEL_KEYS.indexOf(key) < 0) return;
+            var state = panelState(key);
+            var panel = panelElement(key);
+            var box = panel.getBoundingClientRect();
+            var size = state.floating && state.floatRect ? state.floatRect : FLOAT_DEFAULT_SIZE[key];
+            var width = state.floating || fromActivity ? size.width : Math.max(320, Math.min(520, box.width));
+            var height = state.floating || fromActivity ? size.height : Math.max(300, Math.min(580, box.height));
             dockDrag = {
                 pointerId: e.pointerId,
                 startX: e.clientX,
                 startY: e.clientY,
                 active: false,
-                dock: null,
-                panelKey: panel.getAttribute('data-panel')
+                target: null,
+                panelKey: key,
+                handle: handle,
+                width: width,
+                height: height,
+                grabX: fromActivity ? 36 : Math.min(width - 32, Math.max(16, e.clientX - box.left)),
+                grabY: fromActivity ? 24 : Math.min(48, Math.max(12, e.clientY - box.top))
             };
+            try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
             e.preventDefault();
+        }
+
+        layout.addEventListener('pointerdown', function (e) {
+            var head = e.target && e.target.closest ? e.target.closest('.pane-head') : null;
+            var panel = head && head.closest ? head.closest('[data-panel]') : null;
+            if (!head || !panel || !layout.contains(head)) return;
+            if (e.target.closest('button, input, select, textarea, a')) return;
+            startDrag(e, panel.getAttribute('data-panel'), head, false);
         });
 
         document.addEventListener('pointermove', function (e) {
@@ -672,69 +991,48 @@
                 document.body.classList.add('ssh-docking');
             }
 
-            dockDrag.dock = resolveDock(e.clientX, e.clientY);
-            if (dockDrag.dock) showPreview(dockDrag.dock, dockDrag.panelKey);
-            else hidePreview();
+            dockDrag.target = resolveDrop(e.clientX, e.clientY);
+            showPreview(dockDrag.target, e.clientX, e.clientY);
             e.preventDefault();
         });
 
-        function endPanelDock(e) {
+        function endPanelDock(e, cancelled) {
             if (!dockDrag) return;
             if (e && e.pointerId != null && e.pointerId !== dockDrag.pointerId) return;
-            var dock = dockDrag.active ? dockDrag.dock : null;
-            var key = dockDrag.panelKey;
-            var wasActive = !!dockDrag.active;
+            var drag = dockDrag;
+            var target = !cancelled && drag.active ? resolveDrop(e.clientX, e.clientY) : null;
+            var floatRect = !cancelled && drag.active && !target ? floatingDropRect(e.clientX, e.clientY) : null;
             dockDrag = null;
             document.body.classList.remove('ssh-docking');
             hidePreview();
-            if (wasActive) {
-                suppressActivityClickKey = key;
+            try { drag.handle.releasePointerCapture(drag.pointerId); } catch (err) { /* ignore */ }
+            if (drag.active) {
+                suppressActivityClickKey = drag.panelKey;
                 suppressActivityClickUntil = Date.now() + 350;
             }
-            if (dock) setPanelDock(key, dock, true);
+            if (cancelled || !drag.active) return;
+            if (target) setPanelDock(drag.panelKey, target.dock, true, target.beforeKey);
+            else setPanelFloating(drag.panelKey, floatRect, true);
         }
 
-        document.addEventListener('pointerup', endPanelDock);
-        document.addEventListener('pointercancel', endPanelDock);
-        window.addEventListener('blur', function () {
-            if (!dockDrag) return;
-            if (dockDrag.active) {
-                suppressActivityClickKey = dockDrag.panelKey;
-                suppressActivityClickUntil = Date.now() + 350;
-            }
-            dockDrag = null;
-            document.body.classList.remove('ssh-docking');
-            hidePreview();
+        document.addEventListener('pointerup', function (e) { endPanelDock(e, false); });
+        document.addEventListener('pointercancel', function (e) { endPanelDock(e, true); });
+        document.addEventListener('lostpointercapture', function (e) {
+            if (dockDrag && e.target === dockDrag.handle) endPanelDock(e, true);
         });
+        window.addEventListener('blur', function () { endPanelDock(null, true); });
 
         document.addEventListener('keydown', function (e) {
             if (!dockDrag || e.key !== 'Escape') return;
             e.preventDefault();
             e.stopPropagation();
-            if (dockDrag.active) {
-                suppressActivityClickKey = dockDrag.panelKey;
-                suppressActivityClickUntil = Date.now() + 350;
-            }
-            dockDrag = null;
-            document.body.classList.remove('ssh-docking');
-            hidePreview();
+            endPanelDock(null, true);
         }, true);
 
-        // 活动栏图标也可以直接拖到目标边缘，先打开面板不再是前置条件
+        // 已收起面板也可通过图标拖出；图标的同侧顺序与面板顺序同步。
         Array.prototype.forEach.call(document.querySelectorAll('#ssh-layout .activity-btn[data-view]'), function (btn) {
             btn.addEventListener('pointerdown', function (e) {
-                if (e.button !== 0 || dockDrag) return;
-                var key = btn.getAttribute('data-view');
-                if (PANEL_KEYS.indexOf(key) < 0) return;
-                dockDrag = {
-                    pointerId: e.pointerId,
-                    startX: e.clientX,
-                    startY: e.clientY,
-                    active: false,
-                    dock: null,
-                    panelKey: key,
-                    fromActivity: true
-                };
+                startDrag(e, btn.getAttribute('data-view'), btn, true);
             });
         });
     }
@@ -800,7 +1098,8 @@
                 username: String(s.username || 'root'),
                 password: String(s.password || ''),
                 note: String(s.note || ''),
-                os: String(s.os || '')
+                os: String(s.os || ''),
+                managedServerId: s.managedServerId == null ? '' : String(s.managedServerId)
             };
         });
 
@@ -1066,14 +1365,7 @@
         add.innerHTML = '<i class="fa-regular fa-plus"></i> 添加服务器';
         add.addEventListener('click', function () { openServerModal(null, null); });
 
-        var imp = document.createElement('button');
-        imp.type = 'button';
-        imp.className = 'glass-btn';
-        imp.innerHTML = '<i class="fa-regular fa-cloud-arrow-down"></i> 从服务器管理导入';
-        imp.addEventListener('click', importServers);
-
         wrap.appendChild(add);
-        wrap.appendChild(imp);
         return wrap;
     }
 
@@ -1925,75 +2217,161 @@
     }
 
     // ======================================================================
-    // 从侧边栏「服务器管理」导入
+    // 同步侧边栏「服务器管理」中的 SSH 服务器
     // ======================================================================
 
-    function importServers() {
+    function managementGroupId(src, categories) {
+        if (!src.categoryId) return '';
+        var category = categories.filter(function (item) {
+            return String(item.id) === String(src.categoryId);
+        })[0];
+        if (!category || !category.name) return '';
+        var name = String(category.name).trim();
+        var group = state.groups.filter(function (item) { return item.name === name; })[0];
+        if (!group) {
+            group = { id: uid('grp'), name: name };
+            state.groups.push(group);
+        }
+        return group.id;
+    }
+
+    function managementServerIdentity(server) {
+        return [
+            String(server.ip || server.host || '').trim().toLowerCase(),
+            String(server.port || '22'),
+            String(server.username || 'root')
+        ].join('\u0000');
+    }
+
+    function findLegacyManagementMatch(src, host, claimed) {
+        var candidates = state.servers.filter(function (server) {
+            return !server.managedServerId && !claimed[server.id];
+        });
+        var identity = managementServerIdentity(src);
+        var exact = candidates.filter(function (server) {
+            return [String(server.host || '').trim().toLowerCase(), String(server.port || '22'), String(server.username || 'root')].join('\u0000') === identity;
+        });
+        if (exact.length === 1) return exact[0];
+        if (exact.length > 1) return null;
+
+        var sourceName = String(src.title || host).trim();
+        var byName = candidates.filter(function (server) { return String(server.name || '').trim() === sourceName; });
+        if (byName.length === 1) return byName[0];
+        if (byName.length > 1) return null;
+
+        var byHost = candidates.filter(function (server) {
+            return String(server.host || '').trim().toLowerCase() === host.toLowerCase();
+        });
+        return byHost.length === 1 ? byHost[0] : null;
+    }
+
+    function syncServersFromManagement() {
+        var button = $('btn-ssh-sync');
+        if (button && button.disabled) return;
+        if (button) button.disabled = true;
+
         storageGet(['meow_servers', 'meow_server_categories']).then(function (data) {
             var source = Array.isArray(data.meow_servers) ? data.meow_servers : [];
             var categories = Array.isArray(data.meow_server_categories) ? data.meow_server_categories : [];
-            var sshServers = source.filter(function (srv) {
-                if (!srv) return false;
-                var protocol = String(srv.protocol || 'ssh').toLowerCase();
-                return protocol === 'ssh' && String(srv.ip || srv.host || '').trim();
+            var sshServers = source.filter(function (server) {
+                if (!server) return false;
+                var protocol = String(server.protocol || 'ssh').toLowerCase();
+                return protocol === 'ssh' && String(server.ip || server.host || '').trim();
             });
 
             if (!sshServers.length) {
-                toast('「服务器管理」里没有可导入的 SSH 服务器', 'error');
+                toast('「服务器管理」里没有可同步的 SSH 服务器', 'error');
                 return;
             }
 
+            var updated = 0;
             var added = 0;
+            var unchanged = 0;
             var skipped = 0;
+            var ambiguous = 0;
+            var claimed = {};
 
             sshServers.forEach(function (src) {
+                var sourceId = src.id == null ? '' : String(src.id);
                 var host = String(src.ip || src.host || '').trim();
-                var username = String(src.username || 'root');
-                var port = String(src.port || '22');
-                var exists = state.servers.some(function (s) {
-                    return s.host === host && s.username === username && String(s.port) === port;
-                });
-                if (exists) {
-                    skipped++;
-                    return;
-                }
+                var server = null;
 
-                var groupId = '';
-                if (src.categoryId) {
-                    var category = categories.filter(function (c) { return String(c.id) === String(src.categoryId); })[0];
-                    if (category && category.name) {
-                        var group = state.groups.filter(function (g) { return g.name === category.name; })[0];
-                        if (!group) {
-                            group = { id: uid('grp'), name: String(category.name) };
-                            state.groups.push(group);
-                        }
-                        groupId = group.id;
+                if (sourceId) {
+                    var linked = state.servers.filter(function (item) {
+                        return String(item.managedServerId || '') === sourceId;
+                    });
+                    if (linked.length === 1 && !claimed[linked[0].id]) server = linked[0];
+                    else if (linked.length > 1) {
+                        ambiguous++;
+                        return;
                     }
                 }
 
-                state.servers.push({
-                    id: uid('srv'),
+                if (!server) server = findLegacyManagementMatch(src, host, claimed);
+
+                var groupId = managementGroupId(src, categories);
+                var values = {
                     name: String(src.title || host),
-                    groupId: groupId,
                     host: host,
-                    port: port,
-                    username: username,
+                    port: String(src.port || '22'),
+                    username: String(src.username || 'root'),
                     password: String(src.password || ''),
                     note: String(src.note || ''),
-                    os: String(src.os || '')
+                    os: String(src.os || ''),
+                    groupId: groupId
+                };
+
+                if (server) {
+                    var changed = false;
+                    Object.keys(values).forEach(function (key) {
+                        if (server[key] !== values[key]) {
+                            server[key] = values[key];
+                            changed = true;
+                        }
+                    });
+                    if (sourceId && server.managedServerId !== sourceId) {
+                        server.managedServerId = sourceId;
+                        changed = true;
+                    }
+                    claimed[server.id] = true;
+                    if (changed) updated++;
+                    else unchanged++;
+                    return;
+                }
+
+                // 避免给已存在但无法唯一对应的连接再造一条重复项。
+                var duplicate = state.servers.some(function (item) {
+                    return managementServerIdentity(item) === managementServerIdentity(src);
                 });
+                if (duplicate) {
+                    skipped++;
+                    ambiguous++;
+                    return;
+                }
+
+                state.servers.push(Object.assign({
+                    id: uid('srv'),
+                    managedServerId: sourceId
+                }, values));
                 added++;
             });
 
-            saveState(true);
-            renderServers();
-            renderGroupSelects();
-
-            if (added) {
-                toast('已导入 ' + added + ' 台服务器' + (skipped ? '，跳过 ' + skipped + ' 台重复项' : ''), 'success');
+            if (updated || added) {
+                saveState(true);
+                renderServers();
+                renderGroupSelects();
+                toast('同步完成：更新 ' + updated + ' 台，新增 ' + added + ' 台' +
+                    (ambiguous ? '，跳过 ' + ambiguous + ' 条无法安全对应的记录' : ''), 'success');
+            } else if (ambiguous || skipped) {
+                toast('没有可安全同步的记录，已跳过 ' + (ambiguous || skipped) + ' 条重复或无法对应项', 'info');
             } else {
-                toast('没有新增服务器（' + skipped + ' 台已存在）', 'error');
+                toast('服务器信息已是最新，共 ' + unchanged + ' 台', 'success');
             }
+        }).catch(function (error) {
+            console.error('Meow: sync servers failed', error);
+            toast('同步服务器管理失败，请稍后重试', 'error');
+        }).then(function () {
+            if (button) button.disabled = false;
         });
     }
 
@@ -3354,7 +3732,7 @@
         var height = Math.min(580, Math.max(360, Math.round(window.innerHeight * 0.62)));
         var offset = fileBrowsers.filter(function (item) { return !item.docked; }).length;
         // 停靠面板打开时给右侧留出位置，避免新窗口一打开就盖住文件面板。
-        var reserved = (files && files.open && !ui.sidebarCollapsed && window.innerWidth > 1150) ? 320 : 24;
+        var reserved = (files && files.open && panelState('files') && !panelState('files').floating && window.innerWidth > 1150) ? 320 : 24;
         var left = Math.max(12, window.innerWidth - width - reserved - offset * 26);
         var top = Math.max(12, 92 + offset * 28);
 
@@ -4544,8 +4922,8 @@
         var addServerBtn = $('btn-ssh-add-server');
         if (addServerBtn) addServerBtn.addEventListener('click', function () { openServerModal(null, null); });
 
-        var importBtn = $('btn-ssh-import');
-        if (importBtn) importBtn.addEventListener('click', importServers);
+        var syncBtn = $('btn-ssh-sync');
+        if (syncBtn) syncBtn.addEventListener('click', syncServersFromManagement);
 
         var search = $('ssh-search');
         if (search) {
@@ -4768,6 +5146,7 @@
             });
         });
 
+        initFloatingPanels();
         initDockResizers();
         initPanelDock();
 
@@ -4876,7 +5255,10 @@
                 : null;
             panels[key] = {
                 open: saved ? !!saved.open : key === legacyView,
-                dock: SIDEBAR_DOCKS.indexOf(saved && saved.dock) >= 0 ? saved.dock : legacyDock
+                dock: SIDEBAR_DOCKS.indexOf(saved && saved.dock) >= 0 ? saved.dock : legacyDock,
+                floating: !!(saved && saved.floating),
+                floatRect: saved && saved.floatRect && typeof saved.floatRect === 'object'
+                    ? clampFloatingRect(key, saved.floatRect) : null
             };
         });
 
@@ -4900,6 +5282,7 @@
                 ? savedUi.cmdCollapsed : {},
             search: typeof savedUi.search === 'string' ? savedUi.search : '',
             panels: panels,
+            dockOrder: normalizeDockOrder(savedUi.dockOrder, panels),
             dockSizes: {
                 left: validSize(sizes.left, leftFallback),
                 right: validSize(sizes.right, rightFallback),
@@ -4933,7 +5316,7 @@
                 setDockSize(dock, ui.dockSizes[dock], false);
             });
             syncPanelLayout();
-            if (files && ui.panels.files.open && !ui.sidebarCollapsed) {
+            if (files && isPanelVisible('files')) {
                 syncFileBrowser(files, true);
             }
 

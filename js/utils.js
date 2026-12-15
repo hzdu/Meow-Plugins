@@ -66,3 +66,12 @@ function resolveChatCompletionsUrl(baseUrl) {
     if (/\/v\d+[a-z0-9.]*$/i.test(trimmed)) return trimmed + '/chat/completions';
     return trimmed + '/v1/chat/completions';
 }
+
+// 统一旧 Provider/AI Setting 数据：历史报表协议字段映射到 Provider 的接口格式。
+function normalizeAIProviderApiType(config) {
+    if (config && config.apiType === 'anthropic') return 'anthropic';
+    if (config && (config.apiType === 'openai-responses' || config.financeApiFormat === 'responses')) {
+        return 'openai-responses';
+    }
+    return 'openai';
+}

@@ -344,6 +344,7 @@ function closeBatchModal() {
                 if (index !== -1) {
                     myAiProviders[index].title = title;
                     myAiProviders[index].apiType = apiType;
+                    delete myAiProviders[index].financeApiFormat;
                     myAiProviders[index].officialUrl = officialUrl;
                     myAiProviders[index].baseUrls = baseUrls;
                     myAiProviders[index].key = key;
@@ -696,4 +697,3 @@ function closeBatchModal() {
         }
     });
 })();
-

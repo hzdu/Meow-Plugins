@@ -106,9 +106,10 @@
                                             <span class="count-badge" id="ssh-server-count">0</span>
                                         </div>
                                         <div class="pane-actions">
-                                            <button type="button" id="btn-ssh-import" class="icon-ghost"
-                                                title="从侧边栏「服务器管理」导入">
-                                                <i class="fa-regular fa-cloud-arrow-down"></i>
+                                            <button type="button" id="btn-ssh-sync" class="icon-ghost"
+                                                title="同步服务器管理中的信息；更新已有服务器并导入新增项"
+                                                aria-label="同步服务器管理">
+                                                <i class="fa-regular fa-arrows-rotate"></i>
                                             </button>
                                             <button type="button" id="btn-ssh-add-group" class="icon-ghost" title="新建分组">
                                                 <i class="fa-regular fa-folder-plus"></i>
@@ -279,6 +280,9 @@
                     <div class="ssh-dock-preview hidden" id="ssh-dock-preview" aria-hidden="true">
                         <span id="ssh-dock-preview-label">停靠</span>
                     </div>
+
+                    <!-- 非停靠区域释放面板后，面板会挂载到这里成为浮动窗口 -->
+                    <div class="ssh-floating-layer" id="ssh-floating-layer"></div>
                 </div>
             </section>
 
@@ -667,4 +671,3 @@
 </body>
 
 </html>
-
