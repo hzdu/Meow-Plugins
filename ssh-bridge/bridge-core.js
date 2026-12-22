@@ -54,7 +54,7 @@ function formatSize(bytes) {
 
 // 只接受绝对路径，避免客户端用相对路径意外操作到登录目录之外的位置。
 function remotePath(value) {
-    const text = String(value == null ? '' : value).trim();
+    const text = String(value == null ? '' : value);
     if (!text || text.length > 4096) return '';
     if (text.charAt(0) !== '/') return '';
     if (text.indexOf('\0') !== -1) return '';
@@ -196,6 +196,106 @@ function removeRemoteTree(sftp, target, depth, cb) {
     });
 }
 
+// 用 SFTP 的 exclusive-create 写目标，避免并发时覆盖另一个已有文件。
+function copyRemoteFile(sftp, from, to, cb) {
+    let settled = false;
+    let sourceStream = null;
+    let targetStream = null;
+    let targetCreated = false;
+    let copied = 0;
+    let mode = 0o644;
+
+    const cleanup = (done) => {
+        try { if (sourceStream) sourceStream.destroy(); } catch (e) { /* ignore */ }
+        try { if (targetStream) targetStream.destroy(); } catch (e) { /* ignore */ }
+        if (!targetCreated) {
+            done();
+            return;
+        }
+        try {
+            sftp.unlink(to, () => done());
+        } catch (e) {
+            done();
+        }
+    };
+
+    const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup(() => cb(err || new Error('远程文件复制失败。')));
+    };
+
+    const finish = () => {
+        if (settled) return;
+        settled = true;
+        cb(null, { path: to, size: copied });
+    };
+
+    try {
+        sftp.lstat(from, (errStat, stats) => {
+            if (settled) return;
+            if (errStat) {
+                fail(errStat);
+                return;
+            }
+            const sourceMode = (stats && stats.mode) || 0;
+            const kind = sourceMode & 0o170000;
+            if (isLinkMode(sourceMode)) {
+                fail(new Error('不支持复制符号链接，请选择普通文件。'));
+                return;
+            }
+            if (isDirMode(sourceMode)) {
+                fail(new Error('不支持复制目录，请选择普通文件。'));
+                return;
+            }
+            if (kind !== 0o100000) {
+                fail(new Error('只支持复制普通文件。'));
+                return;
+            }
+            const size = Number(stats && stats.size) || 0;
+            if (size > SFTP_MAX_TRANSFER_BYTES) {
+                fail(new Error('文件过大（' + formatSize(size) + '），超过 ' +
+                    formatSize(SFTP_MAX_TRANSFER_BYTES) + ' 复制上限。'));
+                return;
+            }
+            mode = (sourceMode & 0o7777) || 0o644;
+
+            sftp.lstat(to, (errTarget) => {
+                if (settled) return;
+                if (!errTarget) {
+                    fail(new Error('目标名称已存在，请换一个名称。'));
+                    return;
+                }
+                try {
+                    targetStream = sftp.createWriteStream(to, { flags: 'wx', mode: mode });
+                    targetStream.on('error', fail);
+                    targetStream.on('finish', finish);
+                    targetStream.once('open', () => {
+                        targetCreated = true;
+                        if (settled) {
+                            cleanup(() => {});
+                            return;
+                        }
+                        sourceStream = sftp.createReadStream(from);
+                        sourceStream.on('data', (chunk) => {
+                            copied += chunk.length;
+                            if (copied > SFTP_MAX_TRANSFER_BYTES) {
+                                fail(new Error('文件复制超过 ' + formatSize(SFTP_MAX_TRANSFER_BYTES) + ' 上限。'));
+                            }
+                        });
+                        sourceStream.on('error', fail);
+                        sourceStream.pipe(targetStream);
+                    });
+                } catch (errStream) {
+                    fail(errStream);
+                }
+            });
+        });
+    } catch (err) {
+        fail(err);
+    }
+}
+
 function pumpDownload(bridge, ws, session, entry) {
     if (entry.finished || !entry.sftp) return;
     if (entry.pos >= entry.size) {
@@ -296,7 +396,11 @@ function cleanupSession(session) {
         for (const entry of session.puts.values()) {
             entry.finished = true;
             try { entry.stream.destroy(); } catch (err) { /* ignore */ }
-            try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (err) { /* ignore */ }
+            // Exclusive uploads target the final path directly. Only unlink after
+            // the SFTP open event confirms that this upload created the file.
+            if (!entry.exclusive || entry.created) {
+                try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (err) { /* ignore */ }
+            }
         }
         session.puts.clear();
     }
@@ -942,16 +1046,17 @@ class SshBridge {
                 return;
             }
             const expected = clampInt(msg.size, 0, SFTP_MAX_PUT_BYTES, 0);
+            const exclusive = msg.exclusive === true;
             withSftp(session, (err, sftp) => {
                 if (err) {
                     fail(friendlySftpError(err));
                     return;
                 }
-                const tempPath = target + '.meow-' + crypto.randomBytes(4).toString('hex') + '.tmp';
+                const tempPath = exclusive ? target : target + '.meow-' + crypto.randomBytes(4).toString('hex') + '.tmp';
                 const begin = (mode) => {
                     let stream;
                     try {
-                        stream = sftp.createWriteStream(tempPath, { flags: 'w', mode: mode || 0o644 });
+                        stream = sftp.createWriteStream(tempPath, { flags: exclusive ? 'wx' : 'w', mode: mode || 0o644 });
                     } catch (errStream) {
                         fail(friendlySftpError(errStream));
                         return;
@@ -962,6 +1067,8 @@ class SshBridge {
                         tempPath,
                         sftp,
                         stream,
+                        exclusive,
+                        created: false,
                         written: 0,
                         expected,
                         finished: false
@@ -973,18 +1080,34 @@ class SshBridge {
                         entry.finished = true;
                         if (session.puts.get(token) === entry) session.puts.delete(token);
                         try { stream.destroy(); } catch (e) { /* ignore */ }
-                        try { sftp.unlink(tempPath, () => {}); } catch (e) { /* ignore */ }
+                        if (!exclusive || entry.created) {
+                            try { sftp.unlink(tempPath, () => {}); } catch (e) { /* ignore */ }
+                        }
                         fail(friendlySftpError(errWrite));
                     };
                     stream.on('error', entry.fail);
-                    okay({ token, written: 0 });
+                    if (exclusive) {
+                        stream.once('open', () => {
+                            entry.created = true;
+                            if (entry.finished) {
+                                try { sftp.unlink(tempPath, () => {}); } catch (e) { /* ignore */ }
+                                return;
+                            }
+                            okay({ token, written: 0 });
+                        });
+                    } else {
+                        okay({ token, written: 0 });
+                    }
                 };
 
-                // 保留原文件权限，避免保存后权限被重置为 0644。
-                sftp.stat(target, (errStat, stats) => {
-                    const mode = (!errStat && stats) ? ((stats.mode & 0o7777) || 0o644) : 0o644;
-                    begin(mode);
-                });
+                if (exclusive) begin(0o644);
+                else {
+                    // 保留原文件权限，避免保存后权限被重置为 0644。
+                    sftp.stat(target, (errStat, stats) => {
+                        const mode = (!errStat && stats) ? ((stats.mode & 0o7777) || 0o644) : 0o644;
+                        begin(mode);
+                    });
+                }
             });
             return;
         }
@@ -1038,16 +1161,20 @@ class SshBridge {
                 if (entry.finished) return;
                 entry.finished = true;
                 if (session.puts.get(token) === entry) session.puts.delete(token);
-                renameOver(entry.sftp, entry.tempPath, entry.path, (errRename) => {
+                const saved = (errRename) => {
                     if (errRename) {
-                        try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (e) { /* ignore */ }
+                        if (!entry.exclusive || entry.created) {
+                            try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (e) { /* ignore */ }
+                        }
                         fail('保存远程文件失败：' + friendlySftpError(errRename));
                         return;
                     }
                     self.log('info', '保存远程文件 ' + session.username + '@' + session.host + ':' + entry.path +
                         '（' + formatSize(entry.written) + '）');
                     okay({ path: entry.path, size: entry.written });
-                });
+                };
+                if (entry.exclusive) saved(null);
+                else renameOver(entry.sftp, entry.tempPath, entry.path, saved);
             };
             entry.stream.once('close', finalize);
             entry.stream.once('error', (errEnd) => {
@@ -1055,7 +1182,9 @@ class SshBridge {
                 settled = true;
                 entry.finished = true;
                 if (session.puts.get(token) === entry) session.puts.delete(token);
-                try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (e) { /* ignore */ }
+                if (!entry.exclusive || entry.created) {
+                    try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (e) { /* ignore */ }
+                }
                 fail(friendlySftpError(errEnd));
             });
             try {
@@ -1072,7 +1201,9 @@ class SshBridge {
             entry.finished = true;
             session.puts.delete(token);
             try { entry.stream.destroy(); } catch (err) { /* ignore */ }
-            try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (err) { /* ignore */ }
+            if (!entry.exclusive || entry.created) {
+                try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (err) { /* ignore */ }
+            }
             return;
         }
 
@@ -1102,8 +1233,11 @@ class SshBridge {
                         return;
                     }
                     const size = (stats && stats.size) || 0;
-                    if (size > SFTP_MAX_TRANSFER_BYTES) {
-                        fail('文件过大（' + formatSize(size) + '），超过 ' + formatSize(SFTP_MAX_TRANSFER_BYTES) + ' 下载上限。');
+                    const maxBytes = msg.maxBytes
+                        ? clampInt(msg.maxBytes, 1, SFTP_MAX_TRANSFER_BYTES, SFTP_MAX_TRANSFER_BYTES)
+                        : SFTP_MAX_TRANSFER_BYTES;
+                    if (size > maxBytes) {
+                        fail('文件过大（' + formatSize(size) + '），超过 ' + formatSize(maxBytes) + ' 下载上限。');
                         return;
                     }
                     sftp.open(target, 'r', (errOpen, handle) => {
@@ -1196,6 +1330,39 @@ class SshBridge {
                         self.log('info', '重命名远程文件 ' + from + ' → ' + to);
                         okay({ path: to });
                     });
+                });
+            });
+            return;
+        }
+
+        if (op === 'copy') {
+            const from = remotePath(msg.path);
+            const to = remotePath(msg.target);
+            if (!from || !to) {
+                fail('复制路径无效，必须是绝对路径。');
+                return;
+            }
+            if (from === '/' || to === '/') {
+                fail('不能复制根目录。');
+                return;
+            }
+            if (from === to) {
+                fail('源文件和目标路径不能相同。');
+                return;
+            }
+            withSftp(session, (err, sftp) => {
+                if (err) {
+                    fail(friendlySftpError(err));
+                    return;
+                }
+                copyRemoteFile(sftp, from, to, (errCopy, result) => {
+                    if (errCopy) {
+                        fail(friendlySftpError(errCopy));
+                        return;
+                    }
+                    self.log('info', '复制远程文件 ' + session.username + '@' + session.host + ':' + from +
+                        ' → ' + to);
+                    okay({ path: result.path, size: result.size });
                 });
             });
             return;

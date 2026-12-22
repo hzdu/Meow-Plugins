@@ -504,6 +504,74 @@
             sendJson({ type: 'input', id: sessionId, data: data });
         });
 
+        function legacyCopyTerminalText(text) {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.left = '-9999px';
+            area.style.top = '0';
+            document.body.appendChild(area);
+            area.select();
+            area.setSelectionRange(0, area.value.length);
+            var copied = false;
+            try { copied = document.execCommand('copy'); } catch (e) { /* clipboard unavailable */ }
+            if (area.parentNode) area.parentNode.removeChild(area);
+            return copied;
+        }
+
+        function copyTerminalSelection() {
+            var selection = term.getSelection();
+            if (!selection) return;
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                try {
+                    Promise.resolve(navigator.clipboard.writeText(selection)).catch(function () {
+                        legacyCopyTerminalText(selection);
+                    });
+                    return;
+                } catch (e) { /* try the legacy clipboard API */ }
+            }
+            legacyCopyTerminalText(selection);
+        }
+
+        function pasteClipboardText() {
+            if (!connected || !navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return;
+            try {
+                Promise.resolve(navigator.clipboard.readText()).then(function (text) {
+                    if (!disposed && connected && text) term.paste(text);
+                }).catch(function () { /* clipboard read may be denied by the browser */ });
+            } catch (e) { /* clipboard read may be unavailable */ }
+        }
+
+        function handleTerminalKeyEvent(event) {
+            if (!event || event.type !== 'keydown') return true;
+            if (event.key !== 'Insert' && event.code !== 'Insert' && event.keyCode !== 45) return true;
+
+            var plainModifiers = !event.altKey && !event.metaKey;
+            if (event.ctrlKey && !event.shiftKey && plainModifiers) {
+                if (event.preventDefault) event.preventDefault();
+                if (!event.repeat) copyTerminalSelection();
+                return false;
+            }
+            if (event.shiftKey && !event.ctrlKey && plainModifiers) {
+                if (event.preventDefault) event.preventDefault();
+                if (!event.repeat) pasteClipboardText();
+                return false;
+            }
+            return true;
+        }
+
+        if (typeof term.attachCustomKeyEventHandler === 'function') {
+            term.attachCustomKeyEventHandler(handleTerminalKeyEvent);
+        } else if (term.element) {
+            term.element.addEventListener('keydown', function (event) {
+                if (handleTerminalKeyEvent(event) === false) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            }, true);
+        }
+
         term.onResize(function () {
             sendResize();
         });
@@ -730,7 +798,7 @@
 
         // 返回的 Promise 额外带有 pause()/resume()/cancel()/progress()，
         // 供上传队列实现单文件暂停、继续与取消。
-        function sftpWrite(path, bytes, onProgress) {
+        function sftpWrite(path, bytes, onProgress, exclusive) {
             var data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
             var total = data.length;
             var token = nextSftpToken();
@@ -773,7 +841,7 @@
                 });
             }
 
-            var task = sftpRequest({ op: 'put-start', token: token, path: path, size: total }, 30000)
+            var task = sftpRequest({ op: 'put-start', token: token, path: path, size: total, exclusive: !!exclusive }, 30000)
                 .then(sendChunk)
                 .then(function () {
                     if (cancelled) throw new Error('__cancelled__');
@@ -811,7 +879,11 @@
             return task;
         }
 
-        function sftpDownload(path, onProgress) {
+        function sftpWriteExclusive(path, bytes, onProgress) {
+            return sftpWrite(path, bytes, onProgress, true);
+        }
+
+        function sftpDownload(path, onProgress, maxBytes) {
             var token = nextSftpToken();
 
             return new Promise(function (resolve, reject) {
@@ -862,7 +934,7 @@
                 });
 
                 arm();
-                sftpRequest({ op: 'get-start', token: token, path: path }, 30000).then(function (msg) {
+                sftpRequest({ op: 'get-start', token: token, path: path, maxBytes: maxBytes || 0 }, 30000).then(function (msg) {
                     if (done) return;
                     total = msg.size || 0;
                     if (onProgress) {
@@ -889,6 +961,15 @@
         function sftpRename(from, to) {
             return sftpRequest({ op: 'rename', path: from, target: to }, 20000).then(function (msg) {
                 return msg.path || to;
+            });
+        }
+
+        function sftpCopy(from, to) {
+            return sftpRequest({ op: 'copy', path: from, target: to }, 600000).then(function (msg) {
+                return {
+                    path: msg.path || to,
+                    size: typeof msg.size === 'number' ? msg.size : 0
+                };
             });
         }
 
@@ -964,9 +1045,11 @@
             sftpStat: sftpStat,
             sftpRead: sftpRead,
             sftpWrite: sftpWrite,
+            sftpWriteExclusive: sftpWriteExclusive,
             sftpDownload: sftpDownload,
             sftpMkdir: sftpMkdir,
             sftpRename: sftpRename,
+            sftpCopy: sftpCopy,
             sftpRemove: sftpRemove,
             writeNotice: writeNotice,
             dispose: dispose,
