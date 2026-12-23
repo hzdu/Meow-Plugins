@@ -45,10 +45,10 @@
         cmdCollapsed: {},
         search: '',
         panels: {
-            servers: { open: true, dock: 'left', floating: false, floatRect: null },
-            local: { open: false, dock: 'left', floating: false, floatRect: null },
-            files: { open: false, dock: 'left', floating: false, floatRect: null },
-            commands: { open: false, dock: 'left', floating: false, floatRect: null }
+            servers: { open: true, dock: 'left', floating: false, floatRect: null, grow: 1 },
+            local: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 },
+            files: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 },
+            commands: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 }
         },
         dockOrder: { left: ['servers', 'local', 'files', 'commands'], right: [], top: [], bottom: [] },
         dockSizes: { left: 280, right: 280, top: 280, bottom: 280 },
@@ -66,6 +66,9 @@
     var suppressCommandClickUntil = 0;
     var suppressActivityClickUntil = 0;
     var suppressActivityClickKey = '';
+    var panelSplitterEls = {};
+    var panelSplitDrag = null;
+    var PANEL_SPLIT_MIN = 120;
     var bridge = { url: 'ws://127.0.0.1:8765', token: '', status: 'unknown' };
 
     var sessions = [];
@@ -436,6 +439,7 @@
         if (!ui.dockSizes) ui.dockSizes = {};
         ui.dockSizes[dock] = next;
         updatePanelDensity();
+        layoutPanelSplitters();
         if (persist) saveUi();
         return next;
     }
@@ -503,8 +507,259 @@
                 );
             });
         }
+        layoutPanelSplitters();
         if (persist && changed) saveUi();
         return changed;
+    }
+
+    // 同一停靠区内多个面板之间的分隔条：左 / 右停靠区上下分，
+    // 上 / 下停靠区左右分。拖动只改变相邻两个面板的 flex 权重。
+
+    function visibleDockPanels(dock) {
+        var container = dockElement(dock);
+        if (!container || container.hidden) return [];
+        return Array.prototype.filter.call(container.children, function (node) {
+            return node && node.hasAttribute && node.hasAttribute('data-panel') &&
+                !node.hidden && !node.classList.contains('ssh-floating-panel');
+        });
+    }
+
+    function getPanelGrow(key) {
+        var state = panelState(key);
+        var value = state && Number(state.grow);
+        return isFinite(value) && value > 0 ? value : 1;
+    }
+
+    function setPanelBoundaryGrow(first, second, growFirst, growSecond) {
+        var firstKey = first.getAttribute('data-panel');
+        var secondKey = second.getAttribute('data-panel');
+        var safeFirst = isFinite(growFirst) && growFirst > 0 ? growFirst : 1;
+        var safeSecond = isFinite(growSecond) && growSecond > 0 ? growSecond : 1;
+        var firstState = panelState(firstKey);
+        var secondState = panelState(secondKey);
+        if (firstState) firstState.grow = safeFirst;
+        if (secondState) secondState.grow = safeSecond;
+        first.style.flexGrow = String(safeFirst);
+        second.style.flexGrow = String(safeSecond);
+    }
+
+    function panelSplitMin(total) {
+        if (!isFinite(total) || total <= 0) return 0;
+        return Math.min(total / 2, Math.max(64, Math.min(PANEL_SPLIT_MIN, total * 0.2)));
+    }
+
+    function findBoundaryPanels(dock, beforeKey) {
+        var panels = visibleDockPanels(dock);
+        for (var i = 1; i < panels.length; i += 1) {
+            if (panels[i].getAttribute('data-panel') === beforeKey) {
+                return { panels: panels, index: i, first: panels[i - 1], second: panels[i] };
+            }
+        }
+        return null;
+    }
+
+    function resizePanelBoundary(dock, beforeKey, delta, persist) {
+        var found = findBoundaryPanels(dock, beforeKey);
+        if (!found) return false;
+        var stacked = dock === 'left' || dock === 'right';
+        var firstRect = found.first.getBoundingClientRect();
+        var secondRect = found.second.getBoundingClientRect();
+        var firstSize = stacked ? firstRect.height : firstRect.width;
+        var secondSize = stacked ? secondRect.height : secondRect.width;
+        var total = firstSize + secondSize;
+        if (total <= 0) return false;
+
+        var minSize = panelSplitMin(total);
+        var maxFirst = Math.max(minSize, total - minSize);
+        var nextFirst = Math.min(Math.max(firstSize + delta, minSize), maxFirst);
+        if (total < minSize * 2) nextFirst = total / 2;
+        var nextSecond = total - nextFirst;
+        var totalGrow = getPanelGrow(found.first.getAttribute('data-panel')) +
+            getPanelGrow(found.second.getAttribute('data-panel'));
+        var ratio = total > 0 ? nextFirst / total : 0.5;
+        var growFirst = Math.max(0.05, totalGrow * ratio);
+        var growSecond = Math.max(0.05, totalGrow - growFirst);
+        setPanelBoundaryGrow(found.first, found.second, growFirst, growSecond);
+        layoutPanelSplitters();
+        if (persist) saveUi();
+        return true;
+    }
+
+    function layoutPanelSplitters() {
+        SIDEBAR_DOCKS.forEach(function (dock) {
+            var container = dockElement(dock);
+            if (!container) return;
+            var list = panelSplitterEls[dock] || (panelSplitterEls[dock] = []);
+            var panels = visibleDockPanels(dock);
+            var needed = Math.max(0, panels.length - 1);
+
+            while (list.length < needed) {
+                var created = document.createElement('div');
+                created.className = 'ssh-panel-resizer';
+                created.tabIndex = 0;
+                created.setAttribute('role', 'separator');
+                created.addEventListener('pointerdown', startPanelSplit);
+                created.addEventListener('keydown', onPanelSplitKey);
+                created.addEventListener('dblclick', resetPanelSplit);
+                container.appendChild(created);
+                list.push(created);
+            }
+
+            for (var index = 0; index < list.length; index += 1) {
+                var resizer = list[index];
+                if (index >= needed) {
+                    resizer.hidden = true;
+                    continue;
+                }
+                var firstPanel = panels[index];
+                var secondPanel = panels[index + 1];
+                var firstKey = firstPanel.getAttribute('data-panel');
+                var secondKey = secondPanel.getAttribute('data-panel');
+                resizer.hidden = false;
+                resizer.setAttribute('data-dock', dock);
+                resizer.setAttribute('data-before', secondKey);
+                resizer.setAttribute('aria-orientation',
+                    dock === 'left' || dock === 'right' ? 'horizontal' : 'vertical');
+                var firstLabel = PANEL_NAMES[firstKey] || '面板';
+                var secondLabel = PANEL_NAMES[secondKey] || '面板';
+                resizer.setAttribute('aria-label',
+                    '调整' + firstLabel + '与' + secondLabel + '的大小');
+                resizer.title = '拖动调整' + firstLabel + '与' + secondLabel +
+                    '的大小；双击恢复等分';
+
+                var containerRect = container.getBoundingClientRect();
+                var firstRect = firstPanel.getBoundingClientRect();
+                var secondRect = secondPanel.getBoundingClientRect();
+                if (dock === 'left' || dock === 'right') {
+                    var top = Math.round(firstRect.bottom - containerRect.top);
+                    var height = Math.max(6, Math.round(secondRect.top - firstRect.bottom));
+                    resizer.style.left = '0';
+                    resizer.style.right = '0';
+                    resizer.style.top = top + 'px';
+                    resizer.style.height = height + 'px';
+                    resizer.style.width = 'auto';
+                    resizer.style.bottom = 'auto';
+                } else {
+                    var left = Math.round(firstRect.right - containerRect.left);
+                    var width = Math.max(6, Math.round(secondRect.left - firstRect.right));
+                    resizer.style.top = '0';
+                    resizer.style.bottom = '0';
+                    resizer.style.left = left + 'px';
+                    resizer.style.width = width + 'px';
+                    resizer.style.height = 'auto';
+                    resizer.style.right = 'auto';
+                }
+            }
+        });
+    }
+
+    function startPanelSplit(event) {
+        if (event.button !== 0) return;
+        if (panelSplitDrag) return;
+        var resizer = event.currentTarget;
+        var dock = resizer.getAttribute('data-dock') || '';
+        var beforeKey = resizer.getAttribute('data-before') || '';
+        var found = findBoundaryPanels(dock, beforeKey);
+        if (!found) return;
+        var stacked = dock === 'left' || dock === 'right';
+        var firstRect = found.first.getBoundingClientRect();
+        var secondRect = found.second.getBoundingClientRect();
+        var firstSize = stacked ? firstRect.height : firstRect.width;
+        var secondSize = stacked ? secondRect.height : secondRect.width;
+        var total = firstSize + secondSize;
+        if (total <= 0) return;
+
+        var drag = {
+            pointerId: event.pointerId,
+            stacked: stacked,
+            startX: event.clientX,
+            startY: event.clientY,
+            firstSize: firstSize,
+            secondSize: secondSize,
+            first: found.first,
+            second: found.second,
+            firstGrow: getPanelGrow(found.first.getAttribute('data-panel')),
+            secondGrow: getPanelGrow(found.second.getAttribute('data-panel')),
+            resizer: resizer,
+            active: true
+        };
+        panelSplitDrag = drag;
+        resizer.classList.add('dragging');
+        document.body.classList.add(stacked ? 'ssh-splitting-y' : 'ssh-splitting-x');
+        try { resizer.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+        event.preventDefault();
+
+        function onMove(moveEvent) {
+            if (!drag.active || moveEvent.pointerId !== drag.pointerId) return;
+            var delta = stacked
+                ? moveEvent.clientY - drag.startY
+                : moveEvent.clientX - drag.startX;
+            var totalSize = drag.firstSize + drag.secondSize;
+            var minSize = panelSplitMin(totalSize);
+            var maxFirst = Math.max(minSize, totalSize - minSize);
+            var nextFirst = Math.min(Math.max(drag.firstSize + delta, minSize), maxFirst);
+            if (totalSize < minSize * 2) nextFirst = totalSize / 2;
+            var nextSecond = totalSize - nextFirst;
+            var totalGrow = drag.firstGrow + drag.secondGrow;
+            var ratio = totalSize > 0 ? nextFirst / totalSize : 0.5;
+            var growFirst = Math.max(0.05, totalGrow * ratio);
+            var growSecond = Math.max(0.05, totalGrow - growFirst);
+            setPanelBoundaryGrow(drag.first, drag.second, growFirst, growSecond);
+            layoutPanelSplitters();
+            moveEvent.preventDefault();
+        }
+
+        function onEnd() {
+            if (!drag.active) return;
+            drag.active = false;
+            panelSplitDrag = null;
+            resizer.classList.remove('dragging');
+            document.body.classList.remove('ssh-splitting-y', 'ssh-splitting-x');
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onEnd);
+            document.removeEventListener('pointercancel', onEnd);
+            window.removeEventListener('blur', onEnd);
+            saveUi();
+            layoutPanelSplitters();
+        }
+
+        document.addEventListener('pointermove', onMove);
+        document.addEventListener('pointerup', onEnd);
+        document.addEventListener('pointercancel', onEnd);
+        window.addEventListener('blur', onEnd);
+    }
+
+    function onPanelSplitKey(event) {
+        var resizer = event.currentTarget;
+        var dock = resizer.getAttribute('data-dock') || '';
+        var beforeKey = resizer.getAttribute('data-before') || '';
+        var stacked = dock === 'left' || dock === 'right';
+        var step = event.shiftKey ? 48 : 16;
+        var delta = 0;
+        if (stacked) {
+            if (event.key === 'ArrowUp') delta = -step;
+            else if (event.key === 'ArrowDown') delta = step;
+        } else {
+            if (event.key === 'ArrowLeft') delta = -step;
+            else if (event.key === 'ArrowRight') delta = step;
+        }
+        if (!delta) return;
+        event.preventDefault();
+        resizePanelBoundary(dock, beforeKey, delta, true);
+    }
+
+    function resetPanelSplit(event) {
+        event.preventDefault();
+        var resizer = event.currentTarget;
+        var dock = resizer.getAttribute('data-dock') || '';
+        var beforeKey = resizer.getAttribute('data-before') || '';
+        var found = findBoundaryPanels(dock, beforeKey);
+        if (!found) return;
+        var totalGrow = getPanelGrow(found.first.getAttribute('data-panel')) +
+            getPanelGrow(found.second.getAttribute('data-panel'));
+        setPanelBoundaryGrow(found.first, found.second, totalGrow / 2, totalGrow / 2);
+        layoutPanelSplitters();
+        saveUi();
     }
 
     function updateActivityButtons() {
@@ -603,6 +858,7 @@
             panel.setAttribute('data-panel', key);
             panel.setAttribute('data-dock', state.floating ? 'floating' : dock);
             panel.classList.toggle('ssh-floating-panel', !!state.floating);
+            panel.style.flexGrow = String(state.grow > 0 ? state.grow : 1);
             if (state.floating) {
                 panel.setAttribute('role', 'dialog');
                 panel.setAttribute('aria-label', (PANEL_NAMES[key] || '工作台面板') + '浮动窗口');
@@ -649,8 +905,9 @@
             files.open = isPanelVisible('files');
             if (!files.open) hideFileContextMenu(files);
         }
-        if (!isPanelVisible('local') && localFavoritesWindow.visible) {
-            closeLocalFavoritesWindow();
+        if (!isPanelVisible('local')) {
+            hideLocalContextMenu();
+            if (localFavoritesWindow.visible) closeLocalFavoritesWindow();
         }
     }
 
@@ -3218,6 +3475,7 @@
     var activeFileDrag = null;
 
     var fileEditor = {
+        kind: 'remote',
         browserId: '',
         sessionId: '',
         dir: '',
@@ -3707,7 +3965,7 @@
                 });
             });
             chain.then(function () {
-                if (fileEditor.sessionId === session.id && succeeded.some(function (item) {
+                if (fileEditor.kind === 'remote' && fileEditor.sessionId === session.id && succeeded.some(function (item) {
                     return fileEditor.path === item.path || remotePathContains(item.path, fileEditor.path);
                 })) {
                     closeModal('ssh-file-editor-modal');
@@ -4537,10 +4795,11 @@
     }
 
     // ======================================================================
-    // 本地文件：只读浏览本机磁盘，拖动条目到「远程文件」即可上传
+    // 本地文件：浏览、新建目录、编辑文本、删除本机文件，拖动条目到「远程文件」即可上传
     // ======================================================================
 
     var LOCAL_DRAG_MIME = 'application/x-meow-local-paths';
+    var LOCAL_EDIT_LIMIT = 1024 * 1024;
 
     var LOCAL_BROWSER_TEMPLATE = [
         '<div class="pane-head files-head local-head" title="拖动标题栏可停靠到上 / 下 / 左 / 右边缘">',
@@ -4570,6 +4829,18 @@
         '    autocomplete="off" aria-label="本地目录路径">',
         '</div>',
         '<div class="files-breadcrumb local-breadcrumb"></div>',
+        '<div class="files-context-menu local-context-menu hidden" role="menu" aria-label="本地文件操作">',
+        '  <button type="button" class="files-context-item local-context-newdir" role="menuitem">',
+        '    <i class="fa-solid fa-folder-plus"></i><span>新建目录</span>',
+        '  </button>',
+        '  <div class="files-context-separator"></div>',
+        '  <button type="button" class="files-context-item local-context-edit" role="menuitem">',
+        '    <i class="fa-regular fa-pen-to-square"></i><span>编辑</span>',
+        '  </button>',
+        '  <button type="button" class="files-context-item danger local-context-delete" role="menuitem">',
+        '    <i class="fa-regular fa-trash-can"></i><span>删除</span><kbd>Del</kbd>',
+        '  </button>',
+        '</div>',
         '<div class="files-list local-list" role="listbox" aria-multiselectable="true"></div>',
         '<div class="files-empty local-empty hidden">',
         '  <i class="fa-solid fa-hard-drive"></i>',
@@ -4825,6 +5096,54 @@
         }
         if (/^[A-Za-z]:$/.test(value)) return value + '\\';
         return value;
+    }
+
+    function localPathJoin(dir, name) {
+        var base = String(dir || '');
+        var child = String(name == null ? '' : name);
+        if (!base) return child;
+        if (/[\\/]$/.test(base)) return base + child;
+        return base + (localState.platform === 'win32' ? '\\' : '/') + child;
+    }
+
+    function localPathCompareValue(value) {
+        var text = String(value == null ? '' : value).replace(/[\\/]+$/, '');
+        if (!text) text = String(value == null ? '' : value);
+        if (localState.platform === 'win32') return text.replace(/\//g, '\\').toLowerCase();
+        return text;
+    }
+
+    function localPathContains(parent, child) {
+        var base = localPathCompareValue(parent);
+        var target = localPathCompareValue(child);
+        if (!base || !target) return false;
+        if (target === base) return true;
+        if (base === '/') return target.charAt(0) === '/';
+        var separator = localState.platform === 'win32' ? '\\' : '/';
+        return target.indexOf(base + separator) === 0;
+    }
+
+    function selectedLocalEntries() {
+        return localState.selectedNames.map(function (name) {
+            return findLocalEntry(name);
+        }).filter(Boolean);
+    }
+
+    function localBytesToBase64(bytes) {
+        var source = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+        var chunk = 0x8000;
+        var parts = [];
+        for (var offset = 0; offset < source.length; offset += chunk) {
+            parts.push(String.fromCharCode.apply(null, source.subarray(offset, offset + chunk)));
+        }
+        return btoa(parts.join(''));
+    }
+
+    function localBase64ToBytes(encoded) {
+        var binary = atob(String(encoded || ''));
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        return bytes;
     }
 
     function localFavoriteLabel(path) {
@@ -5388,6 +5707,174 @@
         clearRemoteDropHighlight();
     }
 
+    function hideLocalContextMenu() {
+        var menu = localState.els.contextMenu;
+        if (menu) menu.classList.add('hidden');
+    }
+
+    function updateLocalContextMenu() {
+        var menu = localState.els.contextMenu;
+        if (!menu) return;
+        var selected = selectedLocalEntries();
+        var hasPath = !!localState.path;
+        var newDir = localState.els.contextNewDir;
+        var edit = localState.els.contextEdit;
+        var remove = localState.els.contextDelete;
+
+        if (newDir) {
+            newDir.disabled = !hasPath;
+            newDir.title = hasPath ? '在当前文件夹新建目录' : '请先打开本地文件夹';
+        }
+        if (edit) {
+            edit.disabled = !(selected.length === 1 && selected[0].type !== 'dir');
+            edit.title = edit.disabled
+                ? '请选择一个文件进行编辑'
+                : '编辑 ' + selected[0].name;
+        }
+        if (remove) {
+            remove.disabled = !selected.length;
+            remove.title = selected.length
+                ? '永久删除选中的 ' + selected.length + ' 个项目'
+                : '请先选择文件或文件夹';
+            var span = remove.querySelector('span');
+            if (span) span.textContent = '删除' + (selected.length ? ' (' + selected.length + ')' : '');
+        }
+    }
+
+    function showLocalContextMenu(event) {
+        var menu = localState.els.contextMenu;
+        if (!menu) return;
+        updateLocalContextMenu();
+        menu.classList.remove('hidden');
+        menu.style.left = Math.max(6, Number(event.clientX) || 0) + 'px';
+        menu.style.top = Math.max(6, Number(event.clientY) || 0) + 'px';
+        var rect = menu.getBoundingClientRect();
+        menu.style.left = Math.max(6,
+            Math.min(Number(event.clientX) || 0, window.innerWidth - rect.width - 6)) + 'px';
+        menu.style.top = Math.max(6,
+            Math.min(Number(event.clientY) || 0, window.innerHeight - rect.height - 6)) + 'px';
+    }
+
+    function editSelectedLocalFile() {
+        var selected = selectedLocalEntries();
+        if (selected.length !== 1) {
+            toast('请选择一个文件进行编辑', 'info');
+            return;
+        }
+        if (selected[0].type === 'dir') {
+            toast('文件夹不能编辑，请选择文件', 'info');
+            return;
+        }
+        openLocalEditor(selected[0]);
+    }
+
+    function createLocalDirectory() {
+        var dir = localState.path;
+        if (!dir) {
+            toast('请先打开本地文件夹', 'error');
+            return;
+        }
+        openPrompt({
+            title: '新建目录',
+            label: '目录名称',
+            placeholder: '例如 new-folder',
+            validator: function (value) {
+                if (/[\\/:*?"<>|]/.test(value)) {
+                    toast('目录名称不能包含 \\ / : * ? " < > |', 'error');
+                    return false;
+                }
+                if (value === '.' || value === '..') {
+                    toast('目录名称无效', 'error');
+                    return false;
+                }
+                if (localState.entries.some(function (entry) { return entry.name === value; })) {
+                    toast('同名文件或文件夹已存在', 'error');
+                    return false;
+                }
+                return true;
+            },
+            onConfirm: function (name) {
+                var target = localPathJoin(dir, name);
+                setLocalStatus('正在新建目录 ' + name + '…', false);
+                localRequest('mkdir', { path: target }, 15000).then(function () {
+                    toast('已新建目录 ' + name, 'success');
+                    loadLocalDir(dir, { quiet: true });
+                }).catch(function (err) {
+                    setLocalStatus(err.message || '新建目录失败', true);
+                    toast('新建目录失败：' + (err.message || '未知错误'), 'error');
+                });
+            }
+        });
+    }
+
+    function deleteSelectedLocalEntries() {
+        var entries = selectedLocalEntries();
+        if (!entries.length) {
+            toast('请先选择要删除的文件或文件夹', 'info');
+            return;
+        }
+
+        var names = entries.map(function (entry) { return entry.name; });
+        var preview = names.slice(0, 6).join('、') +
+            (names.length > 6 ? ' 等 ' + names.length + ' 项' : '');
+        var hasDirs = entries.some(function (entry) { return entry.type === 'dir'; });
+        var message = '将永久删除 ' + entries.length + ' 个项目：' + preview + '。' +
+            (hasDirs ? '目录会连同其中内容一起删除。' : '') +
+            '删除后不可恢复，是否继续？';
+
+        confirmDialog({
+            title: '删除本地项目',
+            message: message,
+            type: 'danger',
+            confirmText: '永久删除',
+            cancelText: '取消',
+            defaultConfirm: false
+        }).then(function (ok) {
+            if (!ok) return;
+            var index = 0;
+            var succeeded = [];
+            var failures = [];
+
+            function finish() {
+                if (fileEditor.kind === 'local' && succeeded.some(function (entry) {
+                    return localPathContains(entry.path, fileEditor.path);
+                })) {
+                    closeModal('ssh-file-editor-modal');
+                    resetEditor();
+                    toast('正在编辑的文件已被删除', 'info');
+                }
+                localState.selectedNames = [];
+                localState.anchor = '';
+                loadLocalDir(localState.path, { quiet: true });
+                if (failures.length) {
+                    toast('已删除 ' + succeeded.length + ' 项，失败 ' + failures.length +
+                        ' 项：' + failures[0].message, 'error');
+                } else {
+                    toast('已删除 ' + succeeded.length + ' 个项目', 'success');
+                }
+            }
+
+            function next() {
+                if (index >= entries.length) {
+                    finish();
+                    return;
+                }
+                var entry = entries[index];
+                index += 1;
+                setLocalStatus('正在删除 ' + entry.name + '（' + index + '/' + entries.length + '）…', false);
+                localRequest('delete', { path: entry.path }, 120000).then(function () {
+                    succeeded.push(entry);
+                    next();
+                }).catch(function (err) {
+                    failures.push({ entry: entry, message: err.message || '未知错误' });
+                    next();
+                });
+            }
+
+            next();
+        });
+    }
+
     function hasLocalDragType(dataTransfer) {
         if (!dataTransfer || !dataTransfer.types) return false;
         var types = dataTransfer.types;
@@ -5467,7 +5954,8 @@
         row.tabIndex = 0;
         row.draggable = true;
         row.title = entry.path + (entry.link ? '（链接）' : '') +
-            (entry.mtime ? '\n' + new Date(entry.mtime).toLocaleString() : '');
+            (entry.mtime ? '\n' + new Date(entry.mtime).toLocaleString() : '') +
+            (entry.type === 'dir' ? '\n双击进入' : '\n双击编辑');
 
         var icon = document.createElement('i');
         icon.className = fileIcon(entry) + ' file-icon' +
@@ -5489,11 +5977,13 @@
         });
         row.addEventListener('dblclick', function () {
             if (entry.type === 'dir') loadLocalDir(entry.path);
+            else openLocalEditor(entry);
         });
         row.addEventListener('keydown', function (event) {
             if (event.key === 'Enter') {
                 event.preventDefault();
                 if (entry.type === 'dir') loadLocalDir(entry.path);
+                else openLocalEditor(entry);
             } else if (event.key === ' ') {
                 event.preventDefault();
                 localState.anchor = entry.name;
@@ -5572,6 +6062,7 @@
         if (!localState.root || localState.disposed) return Promise.resolve();
         var target = String(path == null ? '' : path).trim();
         if (!target) return Promise.resolve();
+        hideLocalContextMenu();
 
         var seq = ++localState.seq;
         localState.loading = true;
@@ -5656,6 +6147,7 @@
 
     function resetLocalBridge() {
         closeLocalBridge();
+        hideLocalContextMenu();
         localState.roots = null;
         localState.path = '';
         localState.entries = [];
@@ -5723,9 +6215,72 @@
             els.favorite.addEventListener('click', toggleLocalFavoritesWindow);
         }
 
+        if (els.contextMenu) {
+            els.contextMenu.addEventListener('contextmenu', function (event) {
+                event.preventDefault();
+            });
+            if (els.contextNewDir) {
+                els.contextNewDir.addEventListener('click', function () {
+                    hideLocalContextMenu();
+                    createLocalDirectory();
+                });
+            }
+            if (els.contextEdit) {
+                els.contextEdit.addEventListener('click', function () {
+                    hideLocalContextMenu();
+                    editSelectedLocalFile();
+                });
+            }
+            if (els.contextDelete) {
+                els.contextDelete.addEventListener('click', function () {
+                    hideLocalContextMenu();
+                    deleteSelectedLocalEntries();
+                });
+            }
+            els.contextMenu.addEventListener('keydown', function (event) {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                hideLocalContextMenu();
+            });
+            document.addEventListener('mousedown', function (event) {
+                if (!els.contextMenu.contains(event.target)) hideLocalContextMenu();
+            });
+            document.addEventListener('keydown', function (event) {
+                if (event.key !== 'Escape') return;
+                if (els.contextMenu.classList.contains('hidden')) return;
+                event.preventDefault();
+                event.stopPropagation();
+                hideLocalContextMenu();
+            }, true);
+            window.addEventListener('resize', hideLocalContextMenu);
+            window.addEventListener('blur', hideLocalContextMenu);
+            document.addEventListener('meow:tabchange', function (event) {
+                if (!event.detail || event.detail.tab !== 'ssh') hideLocalContextMenu();
+            });
+        }
+
+        if (localState.body) {
+            localState.body.addEventListener('contextmenu', function (event) {
+                if (event.target.closest &&
+                    event.target.closest('input, select, textarea, button, .pane-head')) return;
+                event.preventDefault();
+                var row = event.target.closest ? event.target.closest('.local-file-row') : null;
+                if (row) {
+                    var name = row.dataset.name;
+                    if (localState.selectedNames.indexOf(name) < 0) {
+                        localState.anchor = name;
+                        setLocalSelection([name]);
+                    }
+                }
+                showLocalContextMenu(event);
+            });
+        }
+
         if (els.list) {
             els.list.addEventListener('dragstart', handleLocalDragStart);
             els.list.addEventListener('dragend', clearLocalDragState);
+            els.list.addEventListener('scroll', hideLocalContextMenu);
             els.list.addEventListener('keydown', function (event) {
                 var target = event.target;
                 if (target && target.closest && target.closest('input, select, textarea')) return;
@@ -5734,7 +6289,17 @@
                     event.preventDefault();
                     setLocalSelection(visibleLocalEntries().map(function (entry) { return entry.name; }));
                 } else if (event.key === 'Escape') {
-                    setLocalSelection([]);
+                    if (localState.els.contextMenu &&
+                        !localState.els.contextMenu.classList.contains('hidden')) {
+                        event.preventDefault();
+                        hideLocalContextMenu();
+                    } else {
+                        setLocalSelection([]);
+                    }
+                } else if (event.key === 'Delete') {
+                    event.preventDefault();
+                    hideLocalContextMenu();
+                    deleteSelectedLocalEntries();
                 } else if (event.key === 'Backspace') {
                     if (!localState.path) return;
                     event.preventDefault();
@@ -5784,15 +6349,20 @@
             breadcrumb: body.querySelector('.local-breadcrumb'),
             empty: body.querySelector('.local-empty'),
             status: body.querySelector('.local-status'),
+            contextMenu: body.querySelector('.local-context-menu'),
+            contextNewDir: body.querySelector('.local-context-newdir'),
+            contextEdit: body.querySelector('.local-context-edit'),
+            contextDelete: body.querySelector('.local-context-delete'),
             favorite: body.querySelector('.local-act-favorite'),
             hidden: body.querySelector('.local-act-hidden'),
             refresh: body.querySelector('.local-act-refresh'),
             up: body.querySelector('.local-act-up')
         };
 
+        if (localState.els.contextMenu) document.body.appendChild(localState.els.contextMenu);
         if (localState.els.list) {
-            localState.els.list.title = '本地文件为只读浏览；双击文件夹进入；Ctrl/⌘ 点击多选，' +
-                'Shift 点击范围选择；拖动文件或文件夹到「远程文件」即可上传';
+            localState.els.list.title = '双击文件夹进入、双击文件编辑；右键可新建目录 / 编辑 / 删除；' +
+                'Ctrl/⌘ 点击多选，Shift 点击范围选择；拖动文件或文件夹到「远程文件」即可上传';
         }
         if (localState.els.head) {
             localState.els.head.title = '拖动标题栏可停靠到上 / 下 / 左 / 右边缘';
@@ -5981,6 +6551,7 @@
 
     function resetEditor() {
         fileEditor = {
+            kind: 'remote',
             browserId: '',
             sessionId: '',
             dir: '',
@@ -6031,6 +6602,7 @@
             if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
 
             fileEditor = {
+                kind: 'remote',
                 browserId: browser.id,
                 sessionId: session.id,
                 dir: browser.path,
@@ -6045,6 +6617,8 @@
             $('file-editor-path').textContent = target;
             $('file-editor-path').title = target;
             $('file-editor-text').value = text;
+            var saveButton = $('btn-file-editor-save');
+            if (saveButton) saveButton.textContent = '保存到服务器';
             updateEditorState('已保存', '');
             setBrowserStatus(browser, '已打开 ' + entry.name + '（' + formatBytes(file.size) + '）', false);
 
@@ -6056,8 +6630,79 @@
         });
     }
 
+    function openLocalEditor(entry) {
+        if (!entry || entry.type === 'dir') {
+            toast('文件夹不能编辑，请选择文件', 'info');
+            return;
+        }
+        if (entry.size > LOCAL_EDIT_LIMIT) {
+            toast('文件超过 ' + formatBytes(LOCAL_EDIT_LIMIT) + '，无法在线编辑', 'error');
+            return;
+        }
+
+        var target = entry.path;
+        var ownerDir = localState.path;
+        setLocalStatus('正在读取 ' + entry.name + '…', false);
+        hideLocalContextMenu();
+        localRequest('read', {
+            path: target,
+            maxBytes: LOCAL_EDIT_LIMIT
+        }, 20000).then(function (result) {
+            var bytes = localBase64ToBytes(result.data);
+            var probe = Math.min(bytes.length, 4096);
+            for (var i = 0; i < probe; i += 1) {
+                if (bytes[i] === 0) {
+                    setLocalStatus('二进制文件，无法在线编辑', true);
+                    toast('这是二进制文件，请用本地工具打开', 'error');
+                    return;
+                }
+            }
+
+            var text;
+            try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            } catch (e) {
+                setLocalStatus('不是 UTF-8 文本', true);
+                toast('该文件不是 UTF-8 文本，无法在线编辑', 'error');
+                return;
+            }
+            if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+
+            fileEditor = {
+                kind: 'local',
+                browserId: '',
+                sessionId: '',
+                dir: ownerDir,
+                path: target,
+                name: entry.name,
+                original: text,
+                dirty: false,
+                saving: false
+            };
+
+            $('file-editor-name').textContent = entry.name;
+            $('file-editor-path').textContent = target;
+            $('file-editor-path').title = target;
+            $('file-editor-text').value = text;
+            var saveButton = $('btn-file-editor-save');
+            if (saveButton) saveButton.textContent = '保存到本机';
+            updateEditorState('已保存', '');
+            setLocalStatus('已打开 ' + entry.name + '（' + formatBytes(result.size) + '）', false);
+
+            openModal('ssh-file-editor-modal');
+            setTimeout(function () { $('file-editor-text').focus(); }, 60);
+        }).catch(function (err) {
+            setLocalStatus(err.message || '读取本地文件失败', true);
+            toast('读取本地文件失败：' + (err.message || '未知错误'), 'error');
+        });
+    }
+
     function saveEditor() {
         if (fileEditor.saving || !fileEditor.path) return;
+        if (fileEditor.kind === 'local') {
+            saveLocalEditor();
+            return;
+        }
 
         var session = findSession(fileEditor.sessionId);
         if (!session || session.status !== 'connected' || !session.real) {
@@ -6089,6 +6734,50 @@
             var owner = fileBrowserById(fileEditor.browserId);
             if (owner && owner.path === fileEditor.dir) {
                 loadBrowserDir(owner, owner.path, { noFallback: true, quiet: true });
+            }
+        }).catch(function (err) {
+            updateEditorState('保存失败', 'error');
+            toast('保存失败：' + (err.message || '未知错误'), 'error');
+        }).then(function () {
+            fileEditor.saving = false;
+            if (saveBtn) saveBtn.disabled = false;
+        });
+    }
+
+    function saveLocalEditor() {
+        if (fileEditor.saving || !fileEditor.path) return;
+        if (!bridge.token) {
+            updateEditorState('桥接未配置', 'error');
+            toast('请先配置 SSH 桥接', 'error');
+            return;
+        }
+
+        var text = $('file-editor-text').value;
+        var bytes = new TextEncoder().encode(text);
+        if (bytes.length > LOCAL_EDIT_LIMIT) {
+            toast('内容超过 ' + formatBytes(LOCAL_EDIT_LIMIT) + '，无法保存', 'error');
+            return;
+        }
+
+        fileEditor.saving = true;
+        var saveBtn = $('btn-file-editor-save');
+        if (saveBtn) saveBtn.disabled = true;
+        updateEditorState('保存中…', '');
+
+        localRequest('write', {
+            path: fileEditor.path,
+            data: localBytesToBase64(bytes),
+            maxBytes: LOCAL_EDIT_LIMIT
+        }, 20000).then(function (result) {
+            fileEditor.original = text;
+            fileEditor.dirty = false;
+            updateEditorState('已保存', '');
+            toast('已保存 ' + fileEditor.name, 'success');
+            if (result && result.size != null) {
+                setLocalStatus('已保存 ' + fileEditor.name + '（' + formatBytes(result.size) + '）', false);
+            }
+            if (localState.path === fileEditor.dir) {
+                loadLocalDir(localState.path, { quiet: true });
             }
         }).catch(function (err) {
             updateEditorState('保存失败', 'error');
@@ -7009,7 +7698,7 @@
                 var to = filePathJoin(browser.path, name);
                 session.real.sftpRename(from, to).then(function () {
                     toast('已重命名为 ' + name, 'success');
-                    if (fileEditor.path === from) {
+                    if (fileEditor.kind === 'remote' && fileEditor.path === from) {
                         fileEditor.path = to;
                         fileEditor.name = name;
                         $('file-editor-name').textContent = name;
@@ -7045,7 +7734,7 @@
             setBrowserStatus(browser, '正在删除 ' + entry.name + '…', false);
             session.real.sftpRemove(target).then(function () {
                 toast('已删除 ' + entry.name, 'success');
-                if (fileEditor.path === target) {
+                if (fileEditor.kind === 'remote' && fileEditor.path === target) {
                     closeModal('ssh-file-editor-modal');
                     resetEditor();
                 }
@@ -7371,7 +8060,7 @@
 
         // 远程文件面板：停靠面板与浮动窗口共用同一套浏览器实例
         initFileBrowsers();
-        // 本地文件面板：只读浏览本机磁盘，拖到远程文件面板即可上传
+        // 本地文件面板：浏览、新建目录、编辑文本、删除本机文件，拖到远程文件面板即可上传
         initLocalBrowser();
 
         var filesToggle = $('btn-terminal-files');
@@ -7578,7 +8267,9 @@
                 dock: SIDEBAR_DOCKS.indexOf(saved && saved.dock) >= 0 ? saved.dock : legacyDock,
                 floating: !!(saved && saved.floating),
                 floatRect: saved && saved.floatRect && typeof saved.floatRect === 'object'
-                    ? clampFloatingRect(key, saved.floatRect) : null
+                    ? clampFloatingRect(key, saved.floatRect) : null,
+                grow: saved && isFinite(Number(saved.grow)) && Number(saved.grow) > 0
+                    ? Number(saved.grow) : 1
             };
         });
 

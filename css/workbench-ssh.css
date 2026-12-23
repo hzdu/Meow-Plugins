@@ -355,6 +355,77 @@
     outline: none;
 }
 
+/* 同一停靠区内多个面板之间的分隔条 */
+
+.ssh-panel-resizer {
+    position: absolute;
+    z-index: 22;
+    background: transparent;
+    touch-action: none;
+}
+
+.ssh-panel-resizer[hidden] {
+    display: none !important;
+}
+
+.ssh-panel-resizer[data-dock="left"],
+.ssh-panel-resizer[data-dock="right"] {
+    cursor: row-resize;
+}
+
+.ssh-panel-resizer[data-dock="top"],
+.ssh-panel-resizer[data-dock="bottom"] {
+    cursor: col-resize;
+}
+
+.ssh-panel-resizer::after {
+    content: '';
+    position: absolute;
+    border-radius: 2px;
+    background: transparent;
+    transition: background-color 0.14s ease;
+}
+
+.ssh-panel-resizer[data-dock="left"]::after,
+.ssh-panel-resizer[data-dock="right"]::after {
+    left: 10px;
+    right: 10px;
+    top: 50%;
+    height: 2px;
+    transform: translateY(-50%);
+}
+
+.ssh-panel-resizer[data-dock="top"]::after,
+.ssh-panel-resizer[data-dock="bottom"]::after {
+    top: 10px;
+    bottom: 10px;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+}
+
+.ssh-panel-resizer:hover::after,
+.ssh-panel-resizer.dragging::after,
+.ssh-panel-resizer:focus-visible::after {
+    background: var(--accent);
+}
+
+.ssh-panel-resizer:focus-visible {
+    outline: none;
+}
+
+body.ssh-splitting-y,
+body.ssh-splitting-y * {
+    cursor: row-resize !important;
+    user-select: none !important;
+}
+
+body.ssh-splitting-x,
+body.ssh-splitting-x * {
+    cursor: col-resize !important;
+    user-select: none !important;
+}
+
 .terminal-pane {
     flex: 1 1 0;
     min-width: 0;

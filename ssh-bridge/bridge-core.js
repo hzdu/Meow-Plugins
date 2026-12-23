@@ -30,9 +30,10 @@ const SFTP_MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const SFTP_MAX_TRANSFER_BYTES = 512 * 1024 * 1024;
 const SFTP_MAX_PUT_BYTES = 1024 * 1024 * 1024;
 
-// 本地文件浏览与「拖到远程」上传：只读浏览本地，上传时由桥接直接把本地文件
-// 流式写入 SFTP，不经过浏览器的内存，也不额外开放端口。
+// 本地文件浏览、基础编辑与「拖到远程」上传：基础编辑只会由客户端在用户确认后
+// 调用；上传时由桥接直接把本地文件流式写入 SFTP，不经过浏览器的内存，也不额外开放端口。
 const LOCAL_LIST_LIMIT = 5000;
+const LOCAL_EDIT_LIMIT = 1024 * 1024;
 const LOCAL_UPLOAD_MAX_ENTRIES = 20000;
 const LOCAL_UPLOAD_MAX_BYTES = 8 * 1024 * 1024 * 1024;
 const LOCAL_UPLOAD_MAX_DEPTH = 24;
@@ -95,8 +96,13 @@ function friendlyLocalError(err) {
     if (code === 'EACCES' || code === 'EPERM') return '没有权限访问该本地路径。';
     if (code === 'ENOTDIR') return '目标不是文件夹。';
     if (code === 'EISDIR') return '目标是一个文件夹。';
+    if (code === 'EEXIST') return '同名文件或文件夹已存在。';
+    if (code === 'ENOTEMPTY') return '文件夹不为空。';
     if (code === 'EBUSY') return '文件正被其他程序占用。';
     if (code === 'ENAMETOOLONG') return '本地路径过长。';
+    if (code === 'EINVAL') return '名称包含系统不允许的字符。';
+    if (code === 'ENOSPC') return '本地磁盘空间不足。';
+    if (code === 'EROFS') return '本地文件系统为只读。';
     if (code === 'EMFILE' || code === 'ENFILE') return '打开的文件太多，请稍后重试。';
     return String(err && err.message || err || '本地文件操作失败。');
 }
@@ -238,6 +244,84 @@ async function readLocalDirectory(dir) {
     });
 
     return { path: dir, entries, total: dirents.length, truncated };
+}
+
+function localPathIsRoot(target) {
+    const parsed = path.parse(target);
+    const normalize = (value) => {
+        const text = String(value || '');
+        return text.replace(/[\\/]+$/, '') || text;
+    };
+    const root = normalize(parsed.root);
+    const value = normalize(target);
+    if (!root || !value) return true;
+    if (process.platform === 'win32') return value.toLowerCase() === root.toLowerCase();
+    return value === root;
+}
+
+async function readLocalTextFile(target, maxBytes) {
+    const limit = clampInt(maxBytes, 1024, LOCAL_EDIT_LIMIT, LOCAL_EDIT_LIMIT);
+    const stats = await fs.promises.stat(target);
+    if (stats.isDirectory()) {
+        throw new Error('这是一个文件夹，不能作为文件打开。');
+    }
+    if (!stats.isFile()) {
+        throw new Error('只支持编辑普通文件。');
+    }
+    if (stats.size > limit) {
+        throw new Error('文件较大（' + formatSize(stats.size) + '），超过在线编辑上限 ' +
+            formatSize(limit) + '。');
+    }
+    const data = await fs.promises.readFile(target);
+    if (data.length > limit) {
+        throw new Error('文件超过在线编辑上限 ' + formatSize(limit) + '。');
+    }
+    return {
+        path: target,
+        size: data.length,
+        mtime: stats.mtimeMs || 0,
+        data: data.toString('base64')
+    };
+}
+
+async function writeLocalTextFile(target, encoded, maxBytes) {
+    const limit = clampInt(maxBytes, 1024, LOCAL_EDIT_LIMIT, LOCAL_EDIT_LIMIT);
+    const text = String(encoded == null ? '' : encoded);
+    if (text.length > Math.ceil(limit * 4 / 3) + 8) {
+        throw new Error('内容超过在线编辑上限 ' + formatSize(limit) + '。');
+    }
+    const data = Buffer.from(text, 'base64');
+    if (data.length > limit) {
+        throw new Error('内容超过在线编辑上限 ' + formatSize(limit) + '。');
+    }
+    const stats = await fs.promises.stat(target);
+    if (stats.isDirectory()) {
+        throw new Error('不能把文件内容写入文件夹。');
+    }
+    if (!stats.isFile()) {
+        throw new Error('只支持保存到普通文件。');
+    }
+    await fs.promises.writeFile(target, data, { mode: stats.mode & 0o7777 });
+    const after = await fs.promises.stat(target);
+    return { path: target, size: data.length, mtime: after.mtimeMs || 0 };
+}
+
+async function deleteLocalPath(target) {
+    if (localPathIsRoot(target)) {
+        throw new Error('不能删除磁盘根目录。');
+    }
+    const info = await fs.promises.lstat(target);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+        await fs.promises.unlink(target);
+        return { path: target };
+    }
+    await fs.promises.rm(target, {
+        recursive: true,
+        force: false,
+        maxRetries: 2,
+        retryDelay: 120
+    });
+    return { path: target };
 }
 
 function isDirMode(mode) {
@@ -1181,7 +1265,8 @@ class SshBridge {
         ws.on('error', closeSocket);
     }
 
-    // 本地文件浏览。只读：不提供删除、写入或执行本地文件的接口。
+    // 本地文件浏览与基础编辑：列目录、新建目录、读取/保存 UTF-8 文本、删除。
+    // 删除为永久删除，客户端会二次确认；所有操作仍只在本机回环地址和访问令牌下可用。
     // 上传动作仍走 SFTP 消息（put-local），因为它们需要绑定到具体 SSH 会话。
     handleLocal(ws, msg) {
         const reqId = String(msg.reqId || '');
@@ -1219,6 +1304,65 @@ class SshBridge {
                 return;
             }
             readLocalDirectory(dir).then((result) => {
+                okay(result);
+            }).catch((err) => {
+                fail(friendlyLocalError(err));
+            });
+            return;
+        }
+
+        if (op === 'mkdir') {
+            const dir = localPath(msg.path);
+            if (!dir) {
+                fail('本地目录路径无效，必须是绝对路径。');
+                return;
+            }
+            fs.promises.mkdir(dir).then(() => {
+                this.log('info', '新建本地目录 ' + dir);
+                okay({ path: dir });
+            }).catch((err) => {
+                fail(friendlyLocalError(err));
+            });
+            return;
+        }
+
+        if (op === 'read') {
+            const target = localPath(msg.path);
+            if (!target) {
+                fail('本地文件路径无效，必须是绝对路径。');
+                return;
+            }
+            readLocalTextFile(target, msg.maxBytes).then((result) => {
+                okay(result);
+            }).catch((err) => {
+                fail(friendlyLocalError(err));
+            });
+            return;
+        }
+
+        if (op === 'write') {
+            const target = localPath(msg.path);
+            if (!target) {
+                fail('本地文件路径无效，必须是绝对路径。');
+                return;
+            }
+            writeLocalTextFile(target, msg.data, msg.maxBytes).then((result) => {
+                this.log('info', '保存本地文件 ' + target + '（' + formatSize(result.size) + '）');
+                okay(result);
+            }).catch((err) => {
+                fail(friendlyLocalError(err));
+            });
+            return;
+        }
+
+        if (op === 'delete') {
+            const target = localPath(msg.path);
+            if (!target) {
+                fail('本地文件路径无效，必须是绝对路径。');
+                return;
+            }
+            deleteLocalPath(target).then((result) => {
+                this.log('warn', '删除本地路径 ' + target);
                 okay(result);
             }).catch((err) => {
                 fail(friendlyLocalError(err));
