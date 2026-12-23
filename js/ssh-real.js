@@ -348,6 +348,7 @@
         var sftpSeq = 0;
         var sftpRequests = new Map();
         var sftpStreams = new Map();
+        var localUploads = new Map();
 
         function nextSftpId() {
             sftpSeq += 1;
@@ -370,6 +371,10 @@
                 try { if (entry.onError) entry.onError({ message: err.message }); } catch (e) { /* ignore */ }
             });
             sftpStreams.clear();
+            localUploads.forEach(function (entry) {
+                if (entry.reject) entry.reject(new Error(reason || 'SSH 会话已断开。'));
+            });
+            localUploads.clear();
         }
 
         function sftpRequest(payload, timeoutMs) {
@@ -679,6 +684,26 @@
                 } else if (msg.type === 'sftp-chunk') {
                     var target = sftpStreams.get(msg.token);
                     if (target && target.onChunk) target.onChunk(msg);
+                } else if (msg.type === 'local-upload-progress') {
+                    var localUpload = localUploads.get(msg.token);
+                    if (localUpload && localUpload.onProgress) {
+                        try { localUpload.onProgress(msg); } catch (e) { /* ignore */ }
+                    }
+                } else if (msg.type === 'local-upload-done') {
+                    var finishedUpload = localUploads.get(msg.token);
+                    if (!finishedUpload) return;
+                    finishedUpload.resolve({
+                        target: msg.target,
+                        files: msg.files,
+                        bytes: msg.bytes,
+                        skipped: msg.skipped
+                    });
+                } else if (msg.type === 'local-upload-error') {
+                    var failedUpload = localUploads.get(msg.token);
+                    if (!failedUpload) return;
+                    var uploadError = new Error(msg.message || '本地文件上传失败。');
+                    uploadError.cancelled = !!msg.cancelled;
+                    failedUpload.reject(uploadError);
                 } else if (msg.type === 'error') {
                     pendingError = msg.message || 'SSH 连接失败';
                     clearConnectTimer();
@@ -883,6 +908,101 @@
             return sftpWrite(path, bytes, onProgress, true);
         }
 
+        // 本地文件 → 远程目录：由桥接直接读取本地文件并流式写入 SFTP，
+        // 大文件不需要先塞进浏览器内存。onProgress 会收到扫描 / 复制阶段。
+        function sftpUploadLocal(localPath, remoteDir, options) {
+            options = options || {};
+            var token = nextSftpToken();
+            var task = {
+                token: token,
+                cancelled: false,
+                settled: false,
+                onProgress: typeof options.onProgress === 'function' ? options.onProgress : null,
+                meta: null
+            };
+
+            task.promise = new Promise(function (resolve, reject) {
+                task.resolve = function (value) {
+                    if (task.settled) return;
+                    task.settled = true;
+                    localUploads.delete(token);
+                    resolve(value);
+                };
+                task.reject = function (err) {
+                    if (task.settled) return;
+                    task.settled = true;
+                    localUploads.delete(token);
+                    reject(err);
+                };
+
+                if (!connected) {
+                    task.reject(new Error('SSH 会话未连接。'));
+                    return;
+                }
+
+                sftpRequest({
+                    op: 'put-local',
+                    token: token,
+                    path: localPath,
+                    target: remoteDir,
+                    overwrite: !!options.overwrite
+                }, 20000).then(function (msg) {
+                    if (task.cancelled) {
+                        sendJson({
+                            type: 'sftp',
+                            id: sessionId,
+                            reqId: nextSftpId(),
+                            op: 'put-local-cancel',
+                            token: token
+                        });
+                        task.reject(new Error('__cancelled__'));
+                        return;
+                    }
+                    task.meta = msg;
+                    localUploads.set(token, task);
+                    if (task.onProgress) {
+                        try {
+                            task.onProgress({
+                                phase: 'scanning',
+                                written: 0,
+                                total: 0,
+                                files: 0,
+                                doneFiles: 0,
+                                current: ''
+                            });
+                        } catch (e) { /* ignore */ }
+                    }
+                }).catch(function (err) {
+                    var message = String(err && err.message || '本地文件上传失败。');
+                    if (/超时/.test(message)) {
+                        message = '桥接没有响应本地文件上传，请更新并重启 SSH 桥接后重试。';
+                        sendJson({
+                            type: 'sftp',
+                            id: sessionId,
+                            reqId: nextSftpId(),
+                            op: 'put-local-cancel',
+                            token: token
+                        });
+                    }
+                    task.reject(new Error(message));
+                });
+            });
+
+            task.cancel = function () {
+                if (task.settled || task.cancelled) return;
+                task.cancelled = true;
+                sendJson({
+                    type: 'sftp',
+                    id: sessionId,
+                    reqId: nextSftpId(),
+                    op: 'put-local-cancel',
+                    token: token
+                });
+            };
+
+            return task;
+        }
+
         function sftpDownload(path, onProgress, maxBytes) {
             var token = nextSftpToken();
 
@@ -1046,6 +1166,7 @@
             sftpRead: sftpRead,
             sftpWrite: sftpWrite,
             sftpWriteExclusive: sftpWriteExclusive,
+            sftpUploadLocal: sftpUploadLocal,
             sftpDownload: sftpDownload,
             sftpMkdir: sftpMkdir,
             sftpRename: sftpRename,

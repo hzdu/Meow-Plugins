@@ -2507,6 +2507,325 @@ body.ssh-resizing-y * {
     font-size: 11.5px;
 }
 
+/* 本地文件面板 */
+
+.local-roots {
+    flex: 0 0 auto;
+    width: 92px;
+    height: 28px;
+    padding: 0 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--ink-soft);
+    font-family: inherit;
+    font-size: 10.5px;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.local-roots:focus {
+    border-color: var(--accent);
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.local-roots option,
+.local-roots optgroup {
+    background: var(--surface-1);
+    color: var(--ink);
+}
+
+/* 浮动收藏夹窗口 */
+
+.local-favorites-window {
+    position: fixed;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    min-width: 290px;
+    min-height: 240px;
+    overflow: hidden;
+    resize: both;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background:
+        radial-gradient(120% 80% at 50% -30%, rgba(123, 108, 255, 0.1), transparent 65%),
+        var(--surface-1);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.06),
+        0 28px 68px -30px rgba(0, 0, 0, 0.95);
+}
+
+.local-favorites-window[hidden] {
+    display: none !important;
+}
+
+.local-favorites-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 10px 9px 13px;
+    border-bottom: 1px solid var(--border);
+    cursor: move;
+    touch-action: none;
+    user-select: none;
+}
+
+.local-favorites-head.dragging {
+    cursor: grabbing;
+}
+
+.local-favorites-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.local-favorites-title > i {
+    color: #e0b45a;
+    font-size: 11px;
+}
+
+.local-favorites-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0;
+}
+
+.local-favorites-actions .icon-ghost {
+    width: 24px;
+    height: 24px;
+    font-size: 11.5px;
+}
+
+.local-favorites-actions .local-fav-add {
+    width: auto;
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 10px;
+}
+
+.local-fav-add span {
+    white-space: nowrap;
+}
+
+.local-fav-add.active {
+    color: #e0b45a;
+}
+
+.local-fav-add:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.local-favorites-current {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 13px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-dim);
+    font-size: 9.5px;
+}
+
+.local-favorites-current > i {
+    flex: 0 0 auto;
+    width: 12px;
+    text-align: center;
+    font-size: 9px;
+}
+
+.local-favorites-current-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink-soft);
+    font-family: var(--font-mono);
+}
+
+.local-favorites-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 5px 6px;
+}
+
+.local-favorites-list.hidden {
+    display: none;
+}
+
+.local-favorites-list::-webkit-scrollbar {
+    width: 7px;
+}
+
+.local-favorites-list::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.local-favorite-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 5px 6px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-soft);
+    cursor: default;
+    outline: none;
+    transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.local-favorite-row:hover,
+.local-favorite-row:focus-visible {
+    background: var(--surface-2);
+    color: var(--ink);
+    box-shadow: var(--hairline);
+}
+
+.local-favorite-row.active {
+    background: linear-gradient(90deg, rgba(123, 108, 255, 0.2), rgba(123, 108, 255, 0.04));
+    box-shadow: inset 2px 0 0 var(--accent);
+    color: var(--ink);
+}
+
+.local-favorite-row > i {
+    flex: 0 0 auto;
+    width: 16px;
+    text-align: center;
+    color: #e0b45a;
+    font-size: 11px;
+}
+
+.local-favorite-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.local-favorite-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink);
+    font-size: 11.5px;
+}
+
+.local-favorite-path {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--muted-dim);
+    font-family: var(--font-mono);
+    font-size: 9px;
+}
+
+.local-fav-remove {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted-dim);
+    font-size: 8.5px;
+    cursor: pointer;
+    opacity: 0.72;
+}
+
+.local-favorite-row:hover .local-fav-remove,
+.local-favorite-row:focus-within .local-fav-remove {
+    opacity: 1;
+}
+
+.local-fav-remove:hover {
+    background: var(--danger-soft);
+    color: #ffb3b1;
+}
+
+.local-favorites-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 20px 14px;
+    color: var(--muted-dim);
+    font-size: 11px;
+    line-height: 1.7;
+    text-align: center;
+}
+
+.local-favorites-empty.hidden {
+    display: none;
+}
+
+.local-favorites-empty > i {
+    color: #e0b45a;
+    font-size: 20px;
+    opacity: 0.7;
+}
+
+.local-favorites-foot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 13px;
+    border-top: 1px solid var(--border);
+    color: var(--muted-dim);
+    font-size: 9.5px;
+}
+
+.local-act-favorite.favorited {
+    color: #e0b45a;
+}
+
+.local-act-favorite.active {
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.local-act-favorite.active.favorited {
+    color: #e0b45a;
+}
+
+.local-file-row .file-size {
+    display: block;
+}
+
+.local-file-row:hover .file-size,
+.local-file-row.selected .file-size {
+    display: block;
+}
+
+.local-file-row.dragging {
+    opacity: 0.38;
+}
+
+.local-empty span {
+    max-width: 240px;
+}
+
 .files-title {
     overflow: hidden;
     white-space: nowrap;

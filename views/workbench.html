@@ -63,6 +63,11 @@
                             <i class="fa-regular fa-server"></i>
                             <span class="activity-badge hidden" id="ssh-activity-server-badge">0</span>
                         </button>
+                        <button type="button" class="activity-btn" data-view="local"
+                            aria-pressed="false" aria-controls="ssh-local-panel"
+                            title="本地文件（可拖到远程文件上传）" aria-label="本地文件">
+                            <i class="fa-solid fa-hard-drive"></i>
+                        </button>
                         <button type="button" class="activity-btn" data-view="files"
                             aria-pressed="false" aria-controls="ssh-files-panel" title="远程文件"
                             aria-label="远程文件">
@@ -135,6 +140,10 @@
                                         <span>凭据仅保存在本机 · 真实 SSH 经本地桥接</span>
                                     </div>
                                 </aside>
+
+                                <!-- 本地文件：内容由 js/workbench-ssh.js 动态生成 -->
+                                <aside class="glass-card ssh-files ssh-local-files" id="ssh-local-panel" data-panel="local"
+                                    data-dock="left" aria-label="本地文件" aria-hidden="true" hidden></aside>
 
                                 <!-- 远程文件：内容由 js/workbench-ssh.js 动态生成，支持多窗口 -->
                                 <aside class="glass-card ssh-files" id="ssh-files-panel" data-panel="files"

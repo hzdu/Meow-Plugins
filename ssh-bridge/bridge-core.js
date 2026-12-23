@@ -12,8 +12,10 @@
 
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 const { Client } = require('ssh2');
 
@@ -27,6 +29,13 @@ const SFTP_CHUNK_BYTES = 256 * 1024;
 const SFTP_MAX_EDIT_BYTES = 4 * 1024 * 1024;
 const SFTP_MAX_TRANSFER_BYTES = 512 * 1024 * 1024;
 const SFTP_MAX_PUT_BYTES = 1024 * 1024 * 1024;
+
+// 本地文件浏览与「拖到远程」上传：只读浏览本地，上传时由桥接直接把本地文件
+// 流式写入 SFTP，不经过浏览器的内存，也不额外开放端口。
+const LOCAL_LIST_LIMIT = 5000;
+const LOCAL_UPLOAD_MAX_ENTRIES = 20000;
+const LOCAL_UPLOAD_MAX_BYTES = 8 * 1024 * 1024 * 1024;
+const LOCAL_UPLOAD_MAX_DEPTH = 24;
 
 function clampInt(value, min, max, fallback) {
     const n = parseInt(value, 10);
@@ -63,6 +72,172 @@ function remotePath(value) {
 
 function joinRemote(dir, name) {
     return String(dir).replace(/\/+$/, '') + '/' + name;
+}
+
+// 本地路径必须是绝对路径。Windows 的 C:\、C:/、\\server\share 都接受；
+// 相对路径一律拒绝，避免客户端以桥接进程的工作目录为基准误读文件。
+function localPath(value) {
+    const text = String(value == null ? '' : value);
+    if (!text || text.length > 4096) return '';
+    if (text.indexOf('\0') !== -1) return '';
+    if (!path.isAbsolute(text)) return '';
+    return path.normalize(text);
+}
+
+function isHiddenLocalName(name) {
+    const text = String(name || '');
+    return text.charAt(0) === '.' || text.charAt(0) === '$' || /^desktop\.ini$/i.test(text);
+}
+
+function friendlyLocalError(err) {
+    const code = err && err.code;
+    if (code === 'ENOENT') return '本地路径不存在或已被移动。';
+    if (code === 'EACCES' || code === 'EPERM') return '没有权限访问该本地路径。';
+    if (code === 'ENOTDIR') return '目标不是文件夹。';
+    if (code === 'EISDIR') return '目标是一个文件夹。';
+    if (code === 'EBUSY') return '文件正被其他程序占用。';
+    if (code === 'ENAMETOOLONG') return '本地路径过长。';
+    if (code === 'EMFILE' || code === 'ENFILE') return '打开的文件太多，请稍后重试。';
+    return String(err && err.message || err || '本地文件操作失败。');
+}
+
+function windowsDriveRoots() {
+    const drives = [];
+    const seen = {};
+    const add = (root) => {
+        const value = String(root || '').toUpperCase();
+        if (!/^[A-Z]:\\$/.test(value) || seen[value]) return;
+        seen[value] = true;
+        drives.push(value);
+    };
+
+    try {
+        const output = execFileSync('fsutil', ['fsinfo', 'drives'], {
+            windowsHide: true,
+            encoding: 'utf8',
+            timeout: 2500
+        });
+        (String(output).match(/[A-Za-z]:\\/g) || []).forEach(add);
+    } catch (err) {
+        // fsutil 在极少数环境下不可用，退回检查常见盘符。
+    }
+
+    if (!drives.length) {
+        'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((letter) => {
+            const root = letter + ':\\';
+            try {
+                if (fs.statSync(root).isDirectory()) add(root);
+            } catch (err) { /* ignore */ }
+        });
+    }
+
+    drives.sort();
+    return drives;
+}
+
+function localRoots() {
+    const home = os.homedir();
+    const platform = process.platform;
+    const roots = [];
+    const places = [];
+    const seen = {};
+
+    if (platform === 'win32') {
+        windowsDriveRoots().forEach((root) => roots.push({ label: root, path: root, type: 'drive' }));
+    } else {
+        roots.push({ label: '/', path: '/', type: 'drive' });
+    }
+
+    const addPlace = (label, target, icon) => {
+        const key = String(target || '').toLowerCase();
+        if (!target || seen[key]) return;
+        try {
+            if (!fs.statSync(target).isDirectory()) return;
+        } catch (err) {
+            return;
+        }
+        seen[key] = true;
+        places.push({ label, path: target, icon: icon || '' });
+    };
+
+    addPlace('主目录', home, 'home');
+    addPlace('桌面', path.join(home, 'Desktop'), 'desktop');
+    addPlace('文档', path.join(home, 'Documents'), 'file-text');
+    addPlace('下载', path.join(home, 'Downloads'), 'download');
+    if (process.env.OneDrive) addPlace('OneDrive', process.env.OneDrive, 'cloud');
+    addPlace('桥接目录', process.cwd(), 'terminal');
+
+    return {
+        platform,
+        home,
+        cwd: process.cwd(),
+        roots,
+        places
+    };
+}
+
+async function readLocalDirectory(dir) {
+    const dirents = await fs.promises.readdir(dir, { withFileTypes: true });
+    const truncated = dirents.length > LOCAL_LIST_LIMIT;
+    const selected = dirents.slice(0, LOCAL_LIST_LIMIT);
+    const entries = [];
+
+    // 分批 stat，避免一次创建几千个并发文件系统请求。
+    for (let offset = 0; offset < selected.length; offset += 100) {
+        const chunk = selected.slice(offset, offset + 100);
+        const stats = await Promise.all(chunk.map(async (dirent) => {
+            const full = path.join(dir, dirent.name);
+            let type = dirent.isDirectory() ? 'dir' : (dirent.isFile() ? 'file' : 'link');
+            let size = 0;
+            let mtime = 0;
+            let link = false;
+            try {
+                const info = await fs.promises.lstat(full);
+                mtime = info.mtimeMs || 0;
+                if (info.isSymbolicLink()) {
+                    link = true;
+                    try {
+                        const target = await fs.promises.stat(full);
+                        if (target.isDirectory()) type = 'dir';
+                        else if (target.isFile()) {
+                            type = 'file';
+                            size = target.size || 0;
+                        } else {
+                            type = 'link';
+                        }
+                        mtime = target.mtimeMs || mtime;
+                    } catch (errLink) {
+                        type = 'link';
+                    }
+                } else if (info.isDirectory()) {
+                    type = 'dir';
+                } else if (info.isFile()) {
+                    type = 'file';
+                    size = info.size || 0;
+                }
+            } catch (errStat) {
+                // 文件在读取过程中被删除或无权访问时仍显示名称，避免整个目录失败。
+            }
+            return {
+                name: dirent.name,
+                path: full,
+                type,
+                size,
+                mtime,
+                link,
+                hidden: isHiddenLocalName(dirent.name)
+            };
+        }));
+        entries.push.apply(entries, stats);
+    }
+
+    entries.sort((a, b) => {
+        if (a.type === 'dir' && b.type !== 'dir') return -1;
+        if (b.type === 'dir' && a.type !== 'dir') return 1;
+        return a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+    });
+
+    return { path: dir, entries, total: dirents.length, truncated };
 }
 
 function isDirMode(mode) {
@@ -296,6 +471,153 @@ function copyRemoteFile(sftp, from, to, cb) {
     }
 }
 
+function remoteMissing(err) {
+    if (!err) return false;
+    if (err.code === 2 || err.code === 'ENOENT') return true;
+    return /no such file|not found|does not exist/i.test(String(err.message || err));
+}
+
+// 逐级创建远程目录；目录已存在时视为成功，遇到同名普通文件则明确报错。
+function ensureRemoteDir(sftp, dir, depth) {
+    return new Promise((resolve, reject) => {
+        if (depth > LOCAL_UPLOAD_MAX_DEPTH + 2) {
+            reject(new Error('远程目录层级过深，已停止创建。'));
+            return;
+        }
+        sftp.stat(dir, (err, stats) => {
+            if (!err) {
+                if (isDirMode((stats && stats.mode) || 0)) resolve();
+                else reject(new Error('远程已存在同名文件，无法创建文件夹：' + dir));
+                return;
+            }
+            const parent = path.posix.dirname(dir);
+            if (!parent || parent === dir || parent === '.' || parent === '/') {
+                reject(err);
+                return;
+            }
+            ensureRemoteDir(sftp, parent, depth + 1).then(() => {
+                sftp.mkdir(dir, (errMkdir) => {
+                    if (!errMkdir) {
+                        resolve();
+                        return;
+                    }
+                    sftp.stat(dir, (errStat, target) => {
+                        if (!errStat && isDirMode((target && target.mode) || 0)) resolve();
+                        else reject(errMkdir);
+                    });
+                });
+            }, reject);
+        });
+    });
+}
+
+// 扫描待上传的本地文件/文件夹。上传前先拿到总字节数和文件数，进度条更准确。
+function scanLocalUpload(root, shouldCancel) {
+    return new Promise((resolve, reject) => {
+        const plan = {
+            name: path.basename(root) || root,
+            type: 'file',
+            dirs: [],
+            files: [],
+            total: 0,
+            count: 0,
+            skipped: 0
+        };
+        let settled = false;
+
+        const fail = (err) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+        };
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            resolve(plan);
+        };
+
+        async function walk(dir, relDir, depth) {
+            if (typeof shouldCancel === 'function' && shouldCancel()) {
+                throw new Error('__cancelled__');
+            }
+            if (depth > LOCAL_UPLOAD_MAX_DEPTH) {
+                throw new Error('文件夹层级过深（最多 ' + LOCAL_UPLOAD_MAX_DEPTH + ' 层），已停止上传。');
+            }
+            const dirents = await fs.promises.readdir(dir, { withFileTypes: true });
+            for (const dirent of dirents) {
+                if (typeof shouldCancel === 'function' && shouldCancel()) {
+                    throw new Error('__cancelled__');
+                }
+                if (dirent.isSymbolicLink()) {
+                    plan.skipped += 1;
+                    continue;
+                }
+                const abs = path.join(dir, dirent.name);
+                const rel = relDir ? relDir + '/' + dirent.name : dirent.name;
+                if (dirent.isDirectory()) {
+                    plan.dirs.push({ path: abs, rel });
+                    if (plan.dirs.length + plan.files.length > LOCAL_UPLOAD_MAX_ENTRIES) {
+                        throw new Error('文件夹包含的项目超过 ' + LOCAL_UPLOAD_MAX_ENTRIES + ' 个，请分批上传。');
+                    }
+                    await walk(abs, rel, depth + 1);
+                } else if (dirent.isFile()) {
+                    const info = await fs.promises.lstat(abs);
+                    plan.total += info.size || 0;
+                    plan.count += 1;
+                    if (plan.total > LOCAL_UPLOAD_MAX_BYTES) {
+                        throw new Error('文件夹总大小超过 ' + formatSize(LOCAL_UPLOAD_MAX_BYTES) + '，请分批上传。');
+                    }
+                    if (plan.files.length + plan.dirs.length > LOCAL_UPLOAD_MAX_ENTRIES) {
+                        throw new Error('文件夹包含的项目超过 ' + LOCAL_UPLOAD_MAX_ENTRIES + ' 个，请分批上传。');
+                    }
+                    plan.files.push({ path: abs, rel, size: info.size || 0 });
+                } else {
+                    plan.skipped += 1;
+                }
+            }
+        }
+
+        fs.promises.lstat(root).then(async (info) => {
+            if (info.isSymbolicLink()) {
+                fail(new Error('不支持上传符号链接，请选择普通文件或文件夹。'));
+                return;
+            }
+            if (info.isDirectory()) {
+                plan.type = 'dir';
+                plan.dirs.push({ path: root, rel: '' });
+                try {
+                    await walk(root, '', 0);
+                    done();
+                } catch (err) {
+                    fail(err);
+                }
+                return;
+            }
+            if (info.isFile()) {
+                plan.files.push({ path: root, rel: plan.name, size: info.size || 0 });
+                plan.total = info.size || 0;
+                plan.count = 1;
+                if (plan.total > LOCAL_UPLOAD_MAX_BYTES) {
+                    fail(new Error('文件超过 ' + formatSize(LOCAL_UPLOAD_MAX_BYTES) + ' 上传上限，请使用命令行工具。'));
+                    return;
+                }
+                done();
+                return;
+            }
+            fail(new Error('只支持上传普通文件或文件夹。'));
+        }).catch(fail);
+    });
+}
+
+function friendlyUploadError(err) {
+    if (!err) return '上传失败。';
+    const message = String(err.message || err);
+    if (err.code === 2 || /no such file|permission denied|not a directory|is a directory|failure|EOF/i.test(message)) {
+        return friendlySftpError(err);
+    }
+    return friendlyLocalError(err);
+}
+
 function pumpDownload(bridge, ws, session, entry) {
     if (entry.finished || !entry.sftp) return;
     if (entry.pos >= entry.size) {
@@ -392,6 +714,18 @@ function cleanupSession(session) {
     session.finished = true;
     if (session.timer) clearTimeout(session.timer);
 
+    if (session.localPuts) {
+        for (const entry of session.localPuts.values()) {
+            entry.cancelled = true;
+            entry.finished = true;
+            try { if (entry.localStream) entry.localStream.destroy(); } catch (err) { /* ignore */ }
+            try { if (entry.remoteStream) entry.remoteStream.destroy(); } catch (err) { /* ignore */ }
+            if (entry.created && entry.tempPath) {
+                try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (err) { /* ignore */ }
+            }
+        }
+        session.localPuts.clear();
+    }
     if (session.puts) {
         for (const entry of session.puts.values()) {
             entry.finished = true;
@@ -667,7 +1001,8 @@ class SshBridge {
                     sftp: null,
                     sftpPending: null,
                     puts: new Map(),
-                    gets: new Map()
+                    gets: new Map(),
+                    localPuts: new Map()
                 };
                 sessions.set(id, session);
                 self.countSessions(1);
@@ -785,6 +1120,11 @@ class SshBridge {
                 return;
             }
 
+            if (msg.type === 'local') {
+                self.handleLocal(ws, msg);
+                return;
+            }
+
             if (msg.type === 'sftp') {
                 const session = sessions.get(String(msg.id || ''));
                 this.handleSftp(ws, session, msg);
@@ -839,6 +1179,54 @@ class SshBridge {
 
         ws.on('close', closeSocket);
         ws.on('error', closeSocket);
+    }
+
+    // 本地文件浏览。只读：不提供删除、写入或执行本地文件的接口。
+    // 上传动作仍走 SFTP 消息（put-local），因为它们需要绑定到具体 SSH 会话。
+    handleLocal(ws, msg) {
+        const reqId = String(msg.reqId || '');
+        const op = String(msg.op || '');
+        const okay = (extra) => this.send(ws, Object.assign({
+            type: 'local-ok',
+            reqId,
+            op
+        }, extra || {}));
+        const fail = (message) => this.send(ws, {
+            type: 'local-error',
+            reqId,
+            op,
+            message: String(message || '本地文件操作失败。')
+        });
+
+        if (!reqId) {
+            fail('缺少请求编号。');
+            return;
+        }
+
+        if (op === 'roots') {
+            try {
+                okay(localRoots());
+            } catch (err) {
+                fail(friendlyLocalError(err));
+            }
+            return;
+        }
+
+        if (op === 'list') {
+            const dir = localPath(msg.path);
+            if (!dir) {
+                fail('本地目录路径无效，必须是绝对路径。');
+                return;
+            }
+            readLocalDirectory(dir).then((result) => {
+                okay(result);
+            }).catch((err) => {
+                fail(friendlyLocalError(err));
+            });
+            return;
+        }
+
+        fail('不支持的本地文件操作：' + (op || '未知'));
     }
 
     // SFTP 文件操作。所有响应都带 id（会话）和 reqId（请求），下载分片用 token 标识。
@@ -1207,6 +1595,98 @@ class SshBridge {
             return;
         }
 
+        if (op === 'put-local') {
+            const local = localPath(msg.path);
+            const targetDir = remotePath(msg.target);
+            const uploadToken = String(msg.token || '');
+            const overwrite = msg.overwrite === true;
+            if (!local) {
+                fail('本地文件路径无效，必须是绝对路径。');
+                return;
+            }
+            if (!targetDir) {
+                fail('上传目标目录无效，必须是绝对路径。');
+                return;
+            }
+            if (!uploadToken) {
+                fail('缺少本地文件上传编号。');
+                return;
+            }
+            if (session.localPuts.has(uploadToken)) {
+                fail('本地文件上传会话重复，请重试。');
+                return;
+            }
+            const name = path.basename(local);
+            if (!name) {
+                fail('不能上传磁盘根目录，请选择具体的文件或文件夹。');
+                return;
+            }
+
+            withSftp(session, (err, sftp) => {
+                if (err) {
+                    fail(friendlySftpError(err));
+                    return;
+                }
+                sftp.stat(targetDir, (errStat, stats) => {
+                    if (errStat) {
+                        fail('远程目标目录不存在或无法访问：' + friendlySftpError(errStat));
+                        return;
+                    }
+                    if (!isDirMode((stats && stats.mode) || 0)) {
+                        fail('远程上传目标不是文件夹。');
+                        return;
+                    }
+                    const entry = {
+                        token: uploadToken,
+                        ws,
+                        localPath: local,
+                        remoteDir: targetDir,
+                        remoteTarget: joinRemote(targetDir, name),
+                        sftp,
+                        overwrite,
+                        cancelled: false,
+                        finished: false,
+                        written: 0,
+                        total: 0,
+                        fileCount: 0,
+                        doneFiles: 0,
+                        current: '',
+                        localStream: null,
+                        remoteStream: null,
+                        tempPath: '',
+                        created: false,
+                        lastProgressAt: 0
+                    };
+                    session.localPuts.set(uploadToken, entry);
+                    // 先确认已受理，耗时扫描和复制通过 local-upload-progress 推进。
+                    okay({ token: uploadToken, name, target: entry.remoteTarget });
+                    self.runLocalUpload(ws, session, entry);
+                });
+            });
+            return;
+        }
+
+        if (op === 'put-local-cancel') {
+            const entry = session.localPuts.get(token);
+            if (!entry) return;
+            entry.cancelled = true;
+            entry.finished = true;
+            session.localPuts.delete(token);
+            try { if (entry.localStream) entry.localStream.destroy(); } catch (errCancel) { /* ignore */ }
+            try { if (entry.remoteStream) entry.remoteStream.destroy(); } catch (errCancel) { /* ignore */ }
+            if (entry.created && entry.tempPath) {
+                try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (errCancel) { /* ignore */ }
+            }
+            self.send(ws, {
+                type: 'local-upload-error',
+                id: session.id,
+                token,
+                cancelled: true,
+                message: '已取消上传。'
+            });
+            return;
+        }
+
         if (op === 'get-start') {
             const target = remotePath(msg.path);
             if (!target) {
@@ -1392,6 +1872,231 @@ class SshBridge {
         }
 
         fail('不支持的远程文件操作：' + (op || '未知'));
+    }
+
+    sendLocalProgress(ws, session, entry, extra, force) {
+        if (!entry || entry.finished) return;
+        const now = Date.now();
+        if (!force && now - (entry.lastProgressAt || 0) < 180) return;
+        entry.lastProgressAt = now;
+        this.send(ws || entry.ws, Object.assign({
+            type: 'local-upload-progress',
+            id: session.id,
+            token: entry.token,
+            written: entry.written || 0,
+            total: entry.total || 0,
+            files: entry.fileCount || 0,
+            doneFiles: entry.doneFiles || 0,
+            current: entry.current || ''
+        }, extra || {}));
+    }
+
+    cleanupLocalEntry(entry) {
+        if (!entry) return;
+        try { if (entry.localStream) entry.localStream.destroy(); } catch (err) { /* ignore */ }
+        try { if (entry.remoteStream) entry.remoteStream.destroy(); } catch (err) { /* ignore */ }
+        if (entry.created && entry.tempPath) {
+            try { entry.sftp.unlink(entry.tempPath, () => {}); } catch (err) { /* ignore */ }
+        }
+        entry.localStream = null;
+        entry.remoteStream = null;
+        entry.created = false;
+        entry.tempPath = '';
+    }
+
+    // 把本地文件/文件夹直接流式写入当前 SSH 会话的 SFTP 目标目录。
+    // 先扫描得到总大小，再逐目录、逐文件复制，过程中持续发送进度事件。
+    async runLocalUpload(ws, session, entry) {
+        try {
+            this.sendLocalProgress(ws, session, entry, { phase: 'scanning', current: '' }, true);
+            const plan = await scanLocalUpload(entry.localPath, () => entry.cancelled || entry.finished);
+            if (entry.cancelled || entry.finished) throw new Error('__cancelled__');
+
+            entry.fileCount = plan.count;
+            entry.total = plan.total;
+            entry.type = plan.type;
+            this.sendLocalProgress(ws, session, entry, {
+                phase: 'scanning',
+                current: '',
+                total: plan.total,
+                files: plan.count
+            }, true);
+
+            if (plan.type === 'dir') {
+                await ensureRemoteDir(entry.sftp, entry.remoteTarget, 0);
+                for (const dir of plan.dirs) {
+                    if (!dir.rel) continue;
+                    if (entry.cancelled || entry.finished) throw new Error('__cancelled__');
+                    await ensureRemoteDir(entry.sftp, joinRemote(entry.remoteTarget, dir.rel), 0);
+                }
+            }
+
+            this.sendLocalProgress(ws, session, entry, { phase: 'copying', current: '' }, true);
+            for (const file of plan.files) {
+                if (entry.cancelled || entry.finished) throw new Error('__cancelled__');
+                const target = plan.type === 'dir'
+                    ? joinRemote(entry.remoteTarget, file.rel)
+                    : entry.remoteTarget;
+                entry.current = file.rel;
+                this.sendLocalProgress(ws, session, entry, { phase: 'copying', current: file.rel }, true);
+                await this.uploadLocalFile(session, entry, file, target);
+                entry.doneFiles += 1;
+                this.sendLocalProgress(ws, session, entry, { phase: 'copying', current: file.rel }, true);
+            }
+
+            if (entry.cancelled || entry.finished) return;
+            entry.finished = true;
+            session.localPuts.delete(entry.token);
+            this.send(ws, {
+                type: 'local-upload-done',
+                id: session.id,
+                token: entry.token,
+                target: entry.remoteTarget,
+                files: plan.count,
+                bytes: plan.total,
+                skipped: plan.skipped
+            });
+            this.log('info', '上传本地文件 ' + session.username + '@' + session.host + ':' +
+                entry.remoteTarget + '（' + plan.count + ' 个文件，' + formatSize(plan.total) + '）');
+        } catch (err) {
+            if (entry.finished) return;
+            entry.finished = true;
+            session.localPuts.delete(entry.token);
+            this.cleanupLocalEntry(entry);
+            const cancelled = entry.cancelled || (err && err.message === '__cancelled__');
+            this.send(ws, {
+                type: 'local-upload-error',
+                id: session.id,
+                token: entry.token,
+                cancelled: !!cancelled,
+                message: cancelled ? '已取消上传。' : friendlyUploadError(err)
+            });
+            if (!cancelled) {
+                this.log('warn', '上传本地文件失败 ' + session.username + '@' + session.host + ':' +
+                    entry.remoteTarget + '：' + (err && err.message));
+            }
+        }
+    }
+
+    uploadLocalFile(session, entry, item, target) {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            let localStream = null;
+            let remoteStream = null;
+            let tempPath = '';
+            let created = false;
+            let targetMode = 0o644;
+
+            const failed = (err) => {
+                if (settled) return;
+                settled = true;
+                try { if (localStream) localStream.destroy(); } catch (e) { /* ignore */ }
+                try { if (remoteStream) remoteStream.destroy(); } catch (e) { /* ignore */ }
+                if (created && tempPath) {
+                    try { entry.sftp.unlink(tempPath, () => {}); } catch (e) { /* ignore */ }
+                }
+                if (entry.localStream === localStream) entry.localStream = null;
+                if (entry.remoteStream === remoteStream) entry.remoteStream = null;
+                entry.created = false;
+                entry.tempPath = '';
+                reject(err);
+            };
+
+            const start = () => {
+                tempPath = target + '.meow-' + crypto.randomBytes(4).toString('hex') + '.tmp';
+                try {
+                    localStream = fs.createReadStream(item.path);
+                    remoteStream = entry.sftp.createWriteStream(tempPath, {
+                        flags: 'w',
+                        mode: targetMode
+                    });
+                } catch (errStart) {
+                    failed(errStart);
+                    return;
+                }
+
+                entry.localStream = localStream;
+                entry.remoteStream = remoteStream;
+                entry.tempPath = tempPath;
+
+                localStream.once('error', failed);
+                remoteStream.once('error', failed);
+                remoteStream.once('open', () => {
+                    if (settled) return;
+                    created = true;
+                    entry.created = true;
+                    if (entry.cancelled || entry.finished) {
+                        failed(new Error('__cancelled__'));
+                        return;
+                    }
+                    // data 监听必须在 pipe 的同一轮事件循环里挂上，避免文件在
+                    // 远端 open 之前提前流动而丢失分片。
+                    localStream.on('data', (chunk) => {
+                        entry.written += chunk.length;
+                        this.sendLocalProgress(entry.ws, session, entry, {
+                            phase: 'copying',
+                            current: entry.current || item.rel
+                        });
+                    });
+                    localStream.pipe(remoteStream);
+                });
+                remoteStream.once('close', () => {
+                    if (settled) return;
+                    if (entry.cancelled || entry.finished) {
+                        failed(new Error('__cancelled__'));
+                        return;
+                    }
+                    const afterRename = (errRename) => {
+                        if (settled) return;
+                        if (errRename) {
+                            failed(errRename);
+                            return;
+                        }
+                        settled = true;
+                        created = false;
+                        entry.created = false;
+                        entry.tempPath = '';
+                        if (entry.localStream === localStream) entry.localStream = null;
+                        if (entry.remoteStream === remoteStream) entry.remoteStream = null;
+                        resolve();
+                    };
+                    if (!entry.overwrite) {
+                        entry.sftp.stat(target, (errStat) => {
+                            if (settled) return;
+                            if (!errStat) {
+                                failed(new Error('远程已存在同名文件：' + target));
+                                return;
+                            }
+                            renameOver(entry.sftp, tempPath, target, afterRename);
+                        });
+                        return;
+                    }
+                    renameOver(entry.sftp, tempPath, target, afterRename);
+                });
+            };
+
+            entry.sftp.stat(target, (errStat, stats) => {
+                if (settled) return;
+                if (!errStat) {
+                    if (isDirMode((stats && stats.mode) || 0)) {
+                        failed(new Error('远程存在同名文件夹：' + target));
+                        return;
+                    }
+                    if (!entry.overwrite) {
+                        failed(new Error('远程已存在同名文件：' + target));
+                        return;
+                    }
+                    targetMode = ((stats && stats.mode) & 0o7777) || 0o644;
+                    start();
+                    return;
+                }
+                if (!remoteMissing(errStat)) {
+                    failed(errStat);
+                    return;
+                }
+                start();
+            });
+        });
     }
 
     // 端口被上一个实例短暂占用时重试，返回 Promise。
