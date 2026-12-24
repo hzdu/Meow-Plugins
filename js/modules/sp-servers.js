@@ -24,6 +24,7 @@ let srvMigrateTargetId = null;
 let srvCategories = []; // [{ id: string, name: string }]
 let srvActiveCategoryId = ''; // '' = 全部
 let srvChargeFilter = ''; // '' = 全部, unpaid = 收费未收款, paid = 收费已收款
+let srvSortDir = 'asc'; // 'asc' = 顺序（默认，沿用数据原顺序）, 'desc' = 倒序
 let srvVisibleServers = []; // 最近一次渲染后可见的服务器，供「复制筛选结果」使用
 
 // 协议显示标签
@@ -302,6 +303,24 @@ function updateSrvFilterButtons() {
     }
 }
 
+// === 列表排序（顺序 / 倒序）===
+function updateSrvSortButton() {
+    const btn = document.getElementById('srv-sort-btn');
+    if (!btn) return;
+    const isDesc = srvSortDir === 'desc';
+    btn.classList.toggle('sort-desc', isDesc);
+    btn.title = isDesc ? '排序：倒序（点击切换为顺序）' : '排序：顺序（点击切换为倒序）';
+    const icon = btn.querySelector('i');
+    if (icon) icon.className = `fa-regular ${isDesc ? 'fa-arrow-down-wide-short' : 'fa-arrow-up-wide-short'}`;
+}
+
+function toggleSrvSortDir() {
+    srvSortDir = srvSortDir === 'desc' ? 'asc' : 'desc';
+    chrome.storage.local.set({ 'meow_server_sort_dir': srvSortDir });
+    renderServers();
+    showToast(srvSortDir === 'desc' ? '已切换为倒序显示' : '已切换为顺序显示');
+}
+
 function openSrvChargeFilterMenu() {
     const existing = document.querySelector('.srv-charge-menu');
     if (existing) { existing.remove(); return; }
@@ -557,6 +576,8 @@ function setupSrvCardDrag(container) {
         const visibleIds = domCards
             .filter(c => c.style.display !== 'none')
             .map(c => String(c.dataset.id));
+        // 倒序显示时 DOM 可见顺序与 myServers 相反，写回前反转，保证落位后的显示顺序不变
+        if (srvSortDir === 'desc') visibleIds.reverse();
         const visibleSet = new Set(visibleIds);
 
         const srvById = new Map(myServers.map(s => [String(s.id), s]));
@@ -664,6 +685,7 @@ function renderServers() {
     const srvCountBar = document.getElementById('srv-count-bar');
     if (!srvList || !srvEmpty) return;
     updateSrvFilterButtons();
+    updateSrvSortButton();
     srvVisibleServers = [];
     // 记住重渲染前处于展开状态的卡片（开关等操作会写存储触发 onChanged 全量重建，否则卡片会收起）
     const expandedIds = new Set(Array.from(srvList.querySelectorAll('.srv-card.expanded')).map(c => c.dataset.id));
@@ -684,7 +706,8 @@ function renderServers() {
     let visibleCount = 0;
     let totalCharge = 0, totalPaid = 0;
 
-    myServers.forEach((srv, index) => {
+    const displayServers = srvSortDir === 'desc' ? myServers.slice().reverse() : myServers;
+    displayServers.forEach((srv, index) => {
         // 分类过滤
         let matchCategory = true;
         if (srvActiveCategoryId) {
@@ -737,7 +760,6 @@ function renderServers() {
                 <div class="srv-ws-item-header">
                     <div class="srv-ws-domain">
                         <span class="mi srv-ws-toggle fa-regular fa-chevron-down" style="font-size:14px;color:#94a3b8;cursor:pointer;"></span>
-                        <span class="mi fa-regular fa-globe" style="font-size:12px;color:#10b981;"></span>
                         <span class="srv-copy-row" data-copy="${escapeHtml(ws.domain || '')}" title="点击复制域名" style="cursor:pointer;">${escapeHtml(ws.domain || '(未设置域名)')}</span>
                         ${ws.adminUrl ? `<a class="srv-ws-link" href="${escapeHtml(ws.adminUrl)}" target="_blank" title="打开后台"><span class="mi fa-regular fa-arrow-up-right-from-square" style="font-size:12px;color:#0891b2;"></span></a>` : ''}
                     </div>
@@ -1585,9 +1607,10 @@ function setupServerLogic() {
     // 加载数据
     (async () => {
         try {
-            const localData = await chrome.storage.local.get(['meow_servers', 'meow_server_charge_filter']);
+            const localData = await chrome.storage.local.get(['meow_servers', 'meow_server_charge_filter', 'meow_server_sort_dir']);
             myServers = localData.meow_servers || [];
             srvChargeFilter = localData.meow_server_charge_filter || '';
+            srvSortDir = localData.meow_server_sort_dir === 'desc' ? 'desc' : 'asc';
         } catch (e) {
             console.error('Server load error:', e);
             myServers = [];
@@ -2340,6 +2363,7 @@ function setupServerLogic() {
     document.getElementById('srv-charge-filter-btn').addEventListener('click', function() {
         openSrvChargeFilterMenu();
     });
+    document.getElementById('srv-sort-btn').addEventListener('click', toggleSrvSortDir);
     document.getElementById('srv-copy-filtered-btn').addEventListener('click', copySrvFilteredWebsites);
 
     // 关闭记事本弹窗（仅通过关闭按钮关闭，点击遮罩不关闭且不丢失焦点）

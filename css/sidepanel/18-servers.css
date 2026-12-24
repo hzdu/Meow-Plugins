@@ -274,6 +274,18 @@
     color: #10b981;
 }
 
+/* 排序按钮：倒序时高亮，与默认顺序区分 */
+#srv-sort-btn.sort-desc {
+    border-color: #c7d2fe;
+    background: #eef2ff;
+    color: #6366f1;
+}
+
+#srv-sort-btn.sort-desc:hover {
+    border-color: #a5b4fc;
+    color: #4f46e5;
+}
+
 /* 未选择收费状态筛选时不可复制 */
 #srv-copy-filtered-btn.disabled {
     opacity: 0.45;

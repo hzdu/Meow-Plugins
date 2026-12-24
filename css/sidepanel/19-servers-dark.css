@@ -28,6 +28,13 @@
     color: #34d399;
 }
 
+.dark #srv-sort-btn.sort-desc,
+.theme-dark #srv-sort-btn.sort-desc {
+    background: #312e81;
+    border-color: #4338ca;
+    color: #a5b4fc;
+}
+
 .dark .srv-charge-menu,
 .theme-dark .srv-charge-menu {
     background: #1e293b;
