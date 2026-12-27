@@ -1,0 +1,56 @@
+/* workbench-feedback.css — 提示消息与动画
+   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
+*/
+
+/* ==========================================================================
+   Toast — 扁平提示条
+   ========================================================================== */
+
+.glass-toast-stack {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.glass-toast {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 60%),
+        var(--surface-3);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    color: var(--ink);
+    font-size: 12.5px;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 16px 34px -18px rgba(0, 0, 0, 0.95);
+    animation: toast-in 0.18s var(--ease-out);
+}
+
+.glass-toast i {
+    color: var(--accent);
+}
+
+.glass-toast.error i { color: var(--danger); }
+.glass-toast.success i { color: var(--success); }
+
+.glass-toast.leaving {
+    animation: toast-out 0.16s ease forwards;
+}
+
+@keyframes toast-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes toast-out {
+    to { opacity: 0; transform: translateY(6px); }
+}

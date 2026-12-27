@@ -1,0 +1,33 @@
+/* workbench-navigation.css — TAB 视图切换
+   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
+*/
+
+/* ==========================================================================
+   Tab 视图切换
+   ========================================================================== */
+
+.tab-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.tab-view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(6px);
+    transition:
+        opacity 0.18s ease,
+        transform 0.2s var(--ease-out),
+        visibility 0.18s;
+    overflow: hidden;
+}
+
+.tab-view.active {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+}

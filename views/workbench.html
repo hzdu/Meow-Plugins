@@ -148,11 +148,11 @@
                                     </div>
                                 </aside>
 
-                                <!-- 本地文件：内容由 js/workbench-ssh.js 动态生成 -->
+                                <!-- 本地文件：内容由 SSH 工作台模块动态生成 -->
                                 <aside class="glass-card ssh-files ssh-local-files" id="ssh-local-panel" data-panel="local"
                                     data-dock="left" aria-label="本地文件" aria-hidden="true" hidden></aside>
 
-                                <!-- 远程文件：内容由 js/workbench-ssh.js 动态生成，支持多窗口 -->
+                                <!-- 远程文件：内容由 SSH 工作台模块动态生成，支持多窗口 -->
                                 <aside class="glass-card ssh-files" id="ssh-files-panel" data-panel="files"
                                     data-dock="left" aria-label="远程文件" aria-hidden="true" hidden></aside>
 
@@ -683,11 +683,25 @@
     <script src="../js/i18n.js"></script>
     <script src="../js/meow-confirm.js"></script>
     <script src="../js/workbench-shell.js"></script>
+    <!-- 日历、事项、布局和财务模块按依赖顺序加载，共享工作台页面状态。 -->
     <script src="../js/workbench.js"></script>
+    <script src="../js/workbench-task.js"></script>
+    <script src="../js/workbench-layout.js"></script>
+    <script src="../js/workbench-finance.js"></script>
     <script src="../js/vendor/xterm.js"></script>
     <script src="../js/vendor/addon-fit.js"></script>
     <script src="../js/ssh-real.js"></script>
+    <!-- SSH 工作区按功能拆分，以下模块必须保持此依赖顺序。 -->
     <script src="../js/workbench-ssh.js"></script>
+    <script src="../js/workbench-ssh-ui.js"></script>
+    <script src="../js/workbench-ssh-servers.js"></script>
+    <script src="../js/workbench-ssh-terminal.js"></script>
+    <script src="../js/workbench-ssh-files.js"></script>
+    <script src="../js/workbench-ssh-local.js"></script>
+    <script src="../js/workbench-ssh-file-windows.js"></script>
+    <script src="../js/workbench-ssh-transfers.js"></script>
+    <script src="../js/workbench-ssh-bridge.js"></script>
+    <script src="../js/workbench-ssh-init.js"></script>
 </body>
 
 </html>

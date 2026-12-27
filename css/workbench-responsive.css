@@ -1,0 +1,210 @@
+/* workbench-responsive.css — 滚动条、响应式与确认框
+   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
+*/
+
+/* ==========================================================================
+   滚动条
+   ========================================================================== */
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.22);
+    background-clip: padding-box;
+}
+
+/* ==========================================================================
+   响应式
+   ========================================================================== */
+
+@media (max-width: 1180px) {
+    .brand {
+        min-width: 34px;
+    }
+    .brand-text {
+        display: none;
+    }
+    .topbar {
+        gap: 12px;
+    }
+    .clock-chip {
+        display: none;
+    }
+    .month-plan {
+        max-width: 320px;
+    }
+}
+
+@media (max-width: 900px) {
+    .app-frame {
+        padding: 10px 12px 12px;
+        gap: 10px;
+    }
+    .topbar {
+        height: 56px;
+        padding: 0 10px 0 12px;
+    }
+    .glass-tab {
+        height: 38px;
+        font-size: 12.5px;
+        padding: 0 12px;
+    }
+    .glass-tab span {
+        display: none;
+    }
+    .glass-tab i {
+        font-size: 16px;
+    }
+    .calendar-toolbar {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .month-plan {
+        flex: 1 1 100%;
+        max-width: none;
+    }
+    #month-plan-text {
+        max-width: none;
+        flex: 1;
+    }
+    .day-cell {
+        padding: 6px;
+    }
+}
+
+@media (max-width: 700px) {
+    .current-date-display {
+        font-size: 16px;
+        padding: 0 8px;
+    }
+    .icon-btn {
+        width: 28px;
+    }
+    #btn-today {
+        margin-left: 4px;
+    }
+    .calendar-panel {
+        padding: 10px;
+    }
+    .fin-sheet {
+        position: absolute;
+        top: 0;
+        right: 8px;
+        bottom: 0;
+        left: 8px;
+        width: auto;
+        max-width: none;
+        margin-left: 0;
+        z-index: 30;
+        transform: translateY(8px);
+        transition: opacity 0.16s ease, transform 0.22s var(--ease-out);
+    }
+    .fin-sheet.open {
+        width: auto;
+        margin-left: 0;
+        transform: none;
+    }
+    .fin-sheet-head,
+    .fin-sheet-body {
+        width: 100%;
+    }
+    .calendar-grid {
+        grid-auto-rows: minmax(84px, 1fr);
+        gap: 5px;
+    }
+    .day-cell {
+        min-height: 84px;
+        border-radius: var(--radius-sm);
+        padding: 5px 6px;
+    }
+    .day-number {
+        font-size: 13px;
+    }
+    .lunar-date {
+        font-size: 9px;
+    }
+    .task-item {
+        font-size: 10px;
+    }
+}
+
+/* 本页确认框使用扁平深色外观 */
+body .meow-confirm-overlay {
+    background: rgba(4, 6, 10, 0.76);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+
+body .meow-confirm-dialog {
+    background:
+        radial-gradient(110% 70% at 50% -20%, rgba(123, 108, 255, 0.14), transparent 62%),
+        var(--surface-1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 40px 90px -40px rgba(0, 0, 0, 0.95);
+    border-radius: var(--radius-xl);
+}
+
+body .meow-confirm-title {
+    color: var(--ink);
+}
+
+body .meow-confirm-message {
+    color: var(--muted);
+}
+
+body .meow-confirm-btn {
+    background: var(--surface-3);
+    color: var(--ink-soft);
+    border-radius: var(--radius-md);
+}
+
+body .meow-confirm-btn:hover {
+    background: var(--surface-hover);
+}
+
+body .meow-confirm-btn-confirm.danger { color: #ff8a87; }
+body .meow-confirm-btn-confirm.warning { color: var(--warning); }
+body .meow-confirm-btn-confirm.info { color: #a99cff; }
+
+/* 矮屏 */
+@media (max-height: 800px) {
+    .week-header {
+        padding-bottom: 6px;
+    }
+    .week-day {
+        height: 26px;
+    }
+    .calendar-grid {
+        grid-auto-rows: minmax(0, 1fr);
+        gap: 5px;
+    }
+    .day-cell {
+        min-height: 0;
+        gap: 2px;
+        padding: 5px 7px 6px;
+        border-radius: var(--radius-sm);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}

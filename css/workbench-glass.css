@@ -1,0 +1,120 @@
+/* workbench-glass.css — 透明磨砂玻璃基础视觉层
+   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
+*/
+
+/* ==========================================================================
+   工作台：扁平透明磨砂玻璃
+   ========================================================================== */
+
+:root {
+    --surface-1: rgba(31, 43, 62, 0.78);
+    --surface-1-solid: rgba(33, 46, 66, 0.94);
+    --surface-2: rgba(40, 54, 77, 0.76);
+    --surface-2-solid: rgba(44, 60, 84, 0.94);
+    --surface-3: rgba(52, 69, 96, 0.78);
+    --surface-3-solid: rgba(56, 74, 102, 0.95);
+    --surface-hover: rgba(69, 87, 117, 0.84);
+    --surface-hover-solid: rgba(74, 92, 121, 0.96);
+    --well: rgba(16, 24, 37, 0.72);
+    --border: rgba(226, 236, 255, 0.17);
+    --border-strong: rgba(226, 236, 255, 0.27);
+    --sheen: none;
+    --hairline: none;
+    --panel-shadow: none;
+    --elev-shadow: none;
+    --glow-accent: none;
+    --glass-bg: rgba(16, 22, 32, 0.58);
+    --glass-bg-strong: rgba(19, 26, 37, 0.78);
+    --glass-shadow: none;
+}
+
+body {
+    background:
+        radial-gradient(1000px 700px at 8% 0%, rgba(139, 124, 255, 0.23), transparent 66%),
+        radial-gradient(900px 620px at 100% 8%, rgba(98, 220, 232, 0.14), transparent 64%),
+        linear-gradient(145deg, #182438 0%, #121c2b 55%, #1a2738 100%);
+}
+
+body::before,
+body::after {
+    display: none;
+}
+
+.topbar,
+.glass-card,
+.calendar-toolbar,
+.calendar-panel,
+.fin-sheet,
+.modal-content,
+.meow-confirm-dialog {
+    background: rgba(29, 41, 60, 0.76);
+    border-color: var(--border);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    backdrop-filter: blur(22px) saturate(135%);
+}
+
+.topbar {
+    border-radius: var(--radius-lg);
+}
+
+.topbar::before,
+.topbar::after,
+.glass-card::before {
+    display: none;
+}
+
+.glass-tabs {
+    background: rgba(17, 25, 39, 0.76);
+    border-color: rgba(226, 236, 255, 0.15);
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+}
+
+.tab-glider,
+.glass-tab.active,
+.glass-btn.primary,
+.btn-save {
+    box-shadow: none;
+}
+
+.glass-card,
+.calendar-toolbar,
+.calendar-panel,
+.modal-content {
+    border-radius: var(--radius-lg);
+}
+
+.fin-sheet {
+    background: rgba(27, 38, 56, 0.88);
+}
+
+.meow-confirm-dialog {
+    background: rgba(29, 41, 60, 0.9);
+}
+
+.glass-btn,
+.icon-btn,
+.icon-ghost,
+.close-btn {
+    box-shadow: none;
+}
+
+.glass-btn:hover,
+.icon-btn:hover,
+.icon-ghost:hover {
+    box-shadow: none;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .topbar,
+    .glass-card,
+    .calendar-toolbar,
+    .calendar-panel,
+    .fin-sheet,
+    .modal-content,
+    .meow-confirm-dialog {
+        background: rgba(29, 41, 60, 0.97);
+    }
+}

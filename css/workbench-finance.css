@@ -1,0 +1,158 @@
+/* workbench-finance.css — 财务明细抽屉
+   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
+*/
+
+/* ==========================================================================
+   财务明细面板 — 右侧停靠，撑开日历而不是遮挡
+   ========================================================================== */
+
+.fin-sheet {
+    --fin-sheet-w: clamp(300px, 33vw, 360px);
+    position: relative;
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 0;
+    min-width: 0;
+    max-width: none;
+    margin-left: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-radius: var(--radius-lg);
+    background:
+        radial-gradient(120% 80% at 100% -10%, rgba(123, 108, 255, 0.16), transparent 60%),
+        var(--surface-2);
+    border: 0 solid rgba(255, 255, 255, 0.11);
+    box-shadow: var(--elev-shadow), 0 40px 80px -40px rgba(0, 0, 0, 0.9);
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    transition:
+        width 0.26s var(--ease-out),
+        margin-left 0.26s var(--ease-out),
+        opacity 0.16s ease;
+}
+
+.fin-sheet.open {
+    width: var(--fin-sheet-w);
+    margin-left: 12px;
+    border-width: 1px;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* 固定内层宽度：展开动画时内容不被挤压重排 */
+.fin-sheet-head,
+.fin-sheet-body {
+    width: calc(var(--fin-sheet-w) - 2px);
+    flex-shrink: 0;
+}
+
+.fin-sheet-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 100%),
+        var(--surface-1);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.fin-sheet-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.fin-sheet-title i {
+    color: var(--accent);
+}
+
+.fin-sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px;
+}
+
+.fin-detail-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.fin-detail-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    box-shadow: var(--hairline);
+    transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.fin-detail-item:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+    box-shadow: var(--elev-shadow);
+}
+
+.fin-detail-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.fin-detail-amount {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.fin-detail-amount.income { color: var(--success); }
+.fin-detail-amount.expense { color: var(--danger); }
+.fin-detail-amount.deposit { color: #a99cff; }
+.fin-detail-amount.loan { color: var(--warning); }
+.fin-detail-amount.repay { color: #ff8a87; }
+
+.fin-detail-note {
+    font-size: 11.5px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.fin-detail-actions {
+    display: flex;
+    gap: 3px;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+}
+
+.fin-detail-item:hover .fin-detail-actions {
+    opacity: 1;
+}
+
+.fin-detail-date-header {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.fin-empty-state {
+    padding: 28px 0;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted-dim);
+}
