@@ -644,8 +644,46 @@
                     <span class="file-editor-path" id="file-editor-path">—</span>
                     <span class="file-editor-state" id="file-editor-state">已保存</span>
                 </div>
-                <textarea id="file-editor-text" class="file-editor-text" spellcheck="false" wrap="off"
-                    aria-label="文件内容"></textarea>
+                <div class="file-editor-toolbar" id="file-editor-toolbar" role="toolbar" aria-label="编辑器工具栏">
+                    <div class="file-editor-toolbar-group">
+                        <button type="button" class="file-editor-tool active" data-editor-tool="line-numbers" aria-pressed="true" title="显示行号">
+                            <i class="fa-regular fa-list-ol"></i><span>行号</span>
+                        </button>
+                        <button type="button" class="file-editor-tool active" data-editor-tool="wrap" aria-pressed="true" title="自动换行">
+                            <i class="fa-regular fa-text-width"></i><span>自动换行</span>
+                        </button>
+                        <button type="button" class="file-editor-tool active" data-editor-tool="html-match" aria-pressed="true" title="HTML 标签匹配高亮">
+                            <i class="fa-regular fa-code"></i><span>标签匹配</span>
+                        </button>
+                    </div>
+                    <div class="file-editor-toolbar-divider" aria-hidden="true"></div>
+                    <div class="file-editor-search-box">
+                        <i class="fa-regular fa-magnifying-glass" aria-hidden="true"></i>
+                        <input id="file-editor-search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索字符串" aria-label="搜索字符串">
+                        <span id="file-editor-search-count" class="file-editor-search-count" aria-live="polite"></span>
+                        <button type="button" class="file-editor-search-action" data-editor-tool="search-prev" title="上一个匹配（Shift+Enter）" aria-label="上一个匹配">
+                            <i class="fa-regular fa-chevron-up"></i>
+                        </button>
+                        <button type="button" class="file-editor-search-action" data-editor-tool="search-next" title="下一个匹配（Enter）" aria-label="下一个匹配">
+                            <i class="fa-regular fa-chevron-down"></i>
+                        </button>
+                    </div>
+                    <div class="file-editor-goto-box">
+                        <i class="fa-regular fa-arrow-turn-down-right" aria-hidden="true"></i>
+                        <input id="file-editor-goto-line" type="number" min="1" step="1" inputmode="numeric" placeholder="行号" aria-label="跳转到行号">
+                        <button type="button" class="file-editor-goto-action" data-editor-tool="goto-line">跳转</button>
+                    </div>
+                </div>
+                <div class="file-editor-workspace is-line-numbers is-wrapped" id="file-editor-workspace">
+                    <div class="file-editor-line-numbers" id="file-editor-line-numbers" aria-hidden="true">
+                        <div class="file-editor-line-numbers-inner" id="file-editor-line-numbers-inner"></div>
+                    </div>
+                    <div class="file-editor-code">
+                        <pre id="file-editor-highlight" class="file-editor-highlight" aria-hidden="true"></pre>
+                        <textarea id="file-editor-text" class="file-editor-text" spellcheck="false" wrap="soft"
+                            aria-label="文件内容"></textarea>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <span class="file-editor-hint">Ctrl+S 保存 · Tab 缩进 · 仅支持 UTF-8 文本</span>
@@ -698,6 +736,7 @@
     <script src="../js/workbench-ssh-terminal.js"></script>
     <script src="../js/workbench-ssh-files.js"></script>
     <script src="../js/workbench-ssh-local.js"></script>
+    <script src="../js/workbench-ssh-editor.js"></script>
     <script src="../js/workbench-ssh-file-windows.js"></script>
     <script src="../js/workbench-ssh-transfers.js"></script>
     <script src="../js/workbench-ssh-bridge.js"></script>

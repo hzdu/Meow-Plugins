@@ -2880,6 +2880,36 @@ body.ssh-resizing-y * {
     color: #e0b45a;
 }
 
+.remote-favorites-server {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 150px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--muted-dim);
+    font-size: 9px;
+    font-weight: 500;
+}
+
+.files-act-favorite.favorited {
+    color: #e0b45a;
+}
+
+.files-act-favorite.active {
+    background: var(--surface-3);
+    color: var(--ink);
+}
+
+.files-act-favorite.active.favorited {
+    color: #e0b45a;
+}
+
+.files-act-favorite:disabled {
+    opacity: 0.38;
+    cursor: default;
+}
+
 .local-file-row .file-size {
     display: block;
 }
@@ -3250,28 +3280,307 @@ body.ssh-resizing-y * {
     border-color: rgba(239, 83, 80, 0.35);
 }
 
+.file-editor-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+}
+
+.file-editor-toolbar-group,
+.file-editor-search-box,
+.file-editor-goto-box {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.file-editor-toolbar-group {
+    gap: 3px;
+    flex: 0 0 auto;
+}
+
+.file-editor-tool,
+.file-editor-search-action,
+.file-editor-goto-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 25px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background .14s ease, color .14s ease, border-color .14s ease;
+}
+
+.file-editor-tool:hover,
+.file-editor-search-action:hover,
+.file-editor-goto-action:hover {
+    background: rgba(255, 255, 255, .08);
+    color: var(--ink);
+}
+
+.file-editor-tool.active {
+    color: var(--accent);
+    background: rgba(99, 102, 241, .16);
+    border-color: rgba(99, 102, 241, .32);
+}
+
+.file-editor-tool i,
+.file-editor-search-box > i,
+.file-editor-goto-box > i {
+    font-size: 11px;
+}
+
+.file-editor-toolbar-divider {
+    width: 1px;
+    height: 20px;
+    flex: 0 0 auto;
+    background: var(--border);
+}
+
+.file-editor-search-box,
+.file-editor-goto-box {
+    height: 25px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--surface-1);
+    color: var(--muted-dim);
+}
+
+.file-editor-search-box {
+    flex: 0 1 360px;
+    min-width: 150px;
+    padding-left: 7px;
+}
+
+.file-editor-goto-box {
+    flex: 0 0 auto;
+    padding-left: 7px;
+}
+
+.file-editor-search-box input,
+.file-editor-goto-box input {
+    min-width: 0;
+    height: 23px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 11px;
+}
+
+.file-editor-search-box input {
+    flex: 1 1 auto;
+    padding: 0 6px;
+}
+
+.file-editor-goto-box input {
+    width: 78px;
+    padding: 0 6px;
+}
+
+.file-editor-search-box input::placeholder,
+.file-editor-goto-box input::placeholder {
+    color: var(--muted-dim);
+}
+
+.file-editor-search-count {
+    flex: 0 0 auto;
+    min-width: 34px;
+    padding: 0 3px;
+    color: var(--muted-dim);
+    font-size: 10px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.file-editor-search-action {
+    width: 24px;
+    padding: 0;
+    border-radius: 0;
+}
+
+.file-editor-goto-action {
+    height: 23px;
+    padding: 0 7px;
+    border-left: 1px solid var(--border);
+    border-radius: 0 4px 4px 0;
+    color: var(--muted);
+}
+
+.file-editor-workspace {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: #0a0e16;
+    --file-editor-gutter-width: 48px;
+}
+
+.file-editor-workspace:not(.is-line-numbers) {
+    --file-editor-gutter-width: 0px;
+}
+
+.file-editor-workspace:not(.is-line-numbers) .file-editor-line-numbers {
+    border-right: 0;
+}
+
+.file-editor-workspace:focus-within {
+    border-color: var(--accent);
+}
+
+.file-editor-line-numbers {
+    position: relative;
+    z-index: 2;
+    flex: 0 0 var(--file-editor-gutter-width);
+    width: var(--file-editor-gutter-width);
+    overflow: hidden;
+    border-right: 1px solid rgba(148, 163, 184, .18);
+    background: rgba(15, 23, 42, .72);
+    pointer-events: none;
+    user-select: none;
+}
+
+.file-editor-line-numbers-inner {
+    position: absolute;
+    inset: 12px 0 auto;
+    width: 100%;
+    will-change: transform;
+}
+
+.file-editor-line-number {
+    display: block;
+    box-sizing: border-box;
+    padding-right: 9px;
+    color: #71809a;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.file-editor-code {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.file-editor-highlight,
 .file-editor-text {
     flex: 1;
     min-height: 0;
     width: 100%;
     padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: #0a0e16;
-    color: #dbe4ff;
     font-family: var(--font-mono);
     font-size: 12.5px;
     line-height: 1.62;
     tab-size: 4;
-    white-space: pre;
-    overflow: auto;
-    resize: none;
+    box-sizing: border-box;
+    border: 0;
     outline: none;
-    transition: border-color 0.14s ease;
 }
 
-.file-editor-text:focus {
-    border-color: var(--accent);
+.file-editor-highlight {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    margin: 0;
+    overflow-y: scroll;
+    overflow-x: hidden;
+    color: #dbe4ff;
+    background: #0a0e16;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    scrollbar-gutter: stable;
+    pointer-events: none;
+}
+
+.file-editor-highlight {
+    scrollbar-color: transparent transparent;
+}
+
+.file-editor-highlight::-webkit-scrollbar,
+.file-editor-highlight::-webkit-scrollbar-thumb,
+.file-editor-highlight::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.file-editor-text {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    margin: 0;
+    resize: none;
+    color: transparent;
+    caret-color: #a9b8ff;
+    background: transparent;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    overflow: auto;
+    scrollbar-gutter: stable;
+}
+
+.file-editor-text::selection {
+    /* 选区文字由下方高亮背板绘制，避免 textarea 与背板叠字产生乱码。 */
+    color: transparent;
+    background: rgba(99, 102, 241, .48);
+}
+
+.file-editor-workspace:not(.is-wrapped) .file-editor-highlight,
+.file-editor-workspace:not(.is-wrapped) .file-editor-text {
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+.file-editor-highlight-line {
+    display: block;
+    min-height: 1.62em;
+}
+
+.file-editor-html-tag {
+    color: #8bb7ff;
+}
+
+.file-editor-html-tag.active {
+    color: #101827;
+    background: #f6c86b;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px rgba(246, 200, 107, .24);
+}
+
+.file-editor-search-hit {
+    color: inherit;
+    background: rgba(234, 179, 8, .42);
+    border-radius: 2px;
+}
+
+.file-editor-search-hit.current {
+    color: #111827;
+    background: #facc15;
+    box-shadow: 0 0 0 1px rgba(250, 204, 21, .35);
 }
 
 .file-editor-hint {
@@ -3299,6 +3608,27 @@ body.ssh-resizing-y * {
     }
 
     .files-drop-hint {
+        display: none;
+    }
+
+    .file-editor-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .file-editor-toolbar-divider {
+        display: none;
+    }
+
+    .file-editor-search-box {
+        order: 3;
+        flex-basis: 100%;
+    }
+
+    .file-editor-goto-box {
+        margin-left: auto;
+    }
+
+    .file-editor-tool span {
         display: none;
     }
 }

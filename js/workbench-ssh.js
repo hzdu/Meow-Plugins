@@ -52,7 +52,8 @@ var ui = {
     dockSizes: { left: 280, right: 280, top: 280, bottom: 280 },
     sidebarCollapsed: false,
     localShowHidden: false,
-    localFavorites: []
+    localFavorites: [],
+    remoteFavorites: {}
 };
 var commandSearch = '';
 var dragState = null;
@@ -898,6 +899,15 @@ function syncPanelLayout() {
     if (!isPanelVisible('local')) {
         hideLocalContextMenu();
         if (localFavoritesWindow.visible) closeLocalFavoritesWindow();
+    }
+    if (!isPanelVisible('files')) {
+        var remoteFavoriteOwner = typeof fileBrowserById === 'function' &&
+            typeof remoteFavoritesWindow !== 'undefined' && remoteFavoritesWindow.visible
+            ? fileBrowserById(remoteFavoritesWindow.browserId) : null;
+        if ((!remoteFavoriteOwner || remoteFavoriteOwner.docked) &&
+            typeof closeRemoteFavoritesWindow === 'function') {
+            closeRemoteFavoritesWindow();
+        }
     }
 }
 

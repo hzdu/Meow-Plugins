@@ -22,6 +22,9 @@ var FILE_BROWSER_TEMPLATE = [
     '    <button type="button" class="icon-ghost files-act-window" title="在新窗口打开远程文件">',
     '      <i class="fa-regular fa-window-restore"></i>',
     '    </button>',
+    '    <button type="button" class="icon-ghost files-act-favorite" title="打开收藏夹" aria-label="打开收藏夹" aria-haspopup="dialog" aria-expanded="false">',
+    '      <i class="fa-regular fa-star"></i>',
+    '    </button>',
     '    <button type="button" class="icon-ghost files-act-sync-terminal" title="同步终端到当前目录" aria-label="同步终端到当前目录">',
     '      <i class="fa-regular fa-terminal"></i>',
     '    </button>',
@@ -48,6 +51,7 @@ var FILE_BROWSER_TEMPLATE = [
     '  <button type="button" class="files-context-item files-context-newfile" role="menuitem"><i class="fa-solid fa-file-circle-plus"></i><span>新建文件</span></button>',
     '  <button type="button" class="files-context-item files-context-newdir" role="menuitem"><i class="fa-solid fa-folder-plus"></i><span>新建文件夹</span></button>',
     '  <div class="files-context-separator"></div>',
+    '  <button type="button" class="files-context-item files-context-edit" role="menuitem"><i class="fa-regular fa-pen-to-square"></i><span>编辑</span><kbd>Ctrl+E</kbd></button>',
     '  <button type="button" class="files-context-item files-context-copy" role="menuitem"><i class="fa-regular fa-copy"></i><span>复制</span><kbd>Ctrl+C</kbd></button>',
     '  <button type="button" class="files-context-item files-context-cut" role="menuitem"><i class="fa-solid fa-scissors"></i><span>剪切 / 移动</span><kbd>Ctrl+X</kbd></button>',
     '  <button type="button" class="files-context-item files-context-paste" role="menuitem"><i class="fa-regular fa-paste"></i><span>粘贴到此处</span><kbd>Ctrl+V</kbd></button>',
@@ -83,6 +87,38 @@ var FILE_BROWSER_TEMPLATE = [
     '<input type="file" class="files-upload-input" multiple hidden>'
 ].join('');
 
+var REMOTE_FAVORITES_TEMPLATE = [
+    '<div class="local-favorites-head">',
+    '  <div class="local-favorites-title">',
+    '    <i class="fa-solid fa-star"></i>',
+    '    <span>远程收藏夹</span>',
+    '    <span class="count-badge local-fav-count">0</span>',
+    '    <span class="remote-favorites-server"></span>',
+    '  </div>',
+    '  <div class="local-favorites-actions">',
+    '    <button type="button" class="icon-ghost local-fav-add" title="收藏当前文件夹" aria-label="收藏当前文件夹">',
+    '      <i class="fa-regular fa-star"></i><span>收藏当前文件夹</span>',
+    '    </button>',
+    '    <button type="button" class="icon-ghost local-fav-close" title="关闭收藏夹" aria-label="关闭收藏夹">',
+    '      <i class="fa-regular fa-xmark"></i>',
+    '    </button>',
+    '  </div>',
+    '</div>',
+    '<div class="local-favorites-current" title="当前远程文件夹；右上角星标可收藏或取消收藏">',
+    '  <i class="fa-regular fa-folder-open"></i>',
+    '  <span class="local-favorites-current-path">未打开文件夹</span>',
+    '</div>',
+    '<div class="local-favorites-list" role="listbox" aria-label="收藏的远程文件夹"></div>',
+    '<div class="local-favorites-empty hidden">',
+    '  <i class="fa-regular fa-star"></i>',
+    '  <span>还没有收藏远程文件夹<br>点击右上角星标收藏当前文件夹</span>',
+    '</div>',
+    '<div class="local-favorites-foot">',
+    '  <i class="fa-regular fa-hand-pointer"></i>',
+    '  <span>双击打开 · 行尾 × 移除</span>',
+    '</div>'
+].join('');
+
 var fileBrowsers = [];
 var files = null;               // 停靠面板实例（沿用旧名字）
 var fileWindowSeq = 0;
@@ -90,6 +126,15 @@ var fileWindowZ = 60;
 var fileTransferSeq = 0;
 var fileClipboard = null;
 var activeFileDrag = null;
+var remoteFavoritesWindow = {
+    root: null,
+    els: {},
+    visible: false,
+    browserId: '',
+    positioned: false,
+    drag: null,
+    z: 100
+};
 
 var fileEditor = {
     kind: 'remote',
@@ -178,6 +223,410 @@ function fileBrowserById(id) {
     return null;
 }
 
+function normalizeRemoteFavorites(raw) {
+    var result = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result;
+    Object.keys(raw).forEach(function (serverKey) {
+        var list = [];
+        var seen = {};
+        var source = Array.isArray(raw[serverKey]) ? raw[serverKey] : [];
+        source.forEach(function (item) {
+            var path = typeof item === 'string' ? item :
+                (item && typeof item.path === 'string' ? item.path : '');
+            path = String(path || '').trim();
+            if (!path || seen[path] || list.length >= 30) return;
+            seen[path] = true;
+            var name = item && typeof item === 'object' && typeof item.name === 'string'
+                ? item.name.trim() : '';
+            list.push({ path: path, name: name || remoteFavoriteLabel(path) });
+        });
+        if (list.length) result[String(serverKey)] = list;
+    });
+    return result;
+}
+
+function remoteFavoriteLabel(path) {
+    var value = String(path == null ? '' : path).replace(/\/+$/, '');
+    if (!value) return '/';
+    var index = value.lastIndexOf('/');
+    return value.slice(index + 1) || '/';
+}
+
+function remoteFavoriteKey(path) {
+    var value = String(path == null ? '' : path).replace(/\/+$/, '');
+    return value || '/';
+}
+
+function remoteFavoriteSession(browser) {
+    if (!browser) return null;
+    return browserSession(browser);
+}
+
+function remoteFavoriteServerKey(browser) {
+    var session = remoteFavoriteSession(browser);
+    if (!session) return '';
+    if (session.serverId != null && String(session.serverId)) return String(session.serverId);
+    return [String(session.host || '').toLowerCase(), String(session.port || 22),
+        String(session.username || '')].join('\u0000');
+}
+
+function remoteFavoritesForBrowser(browser, create) {
+    var key = remoteFavoriteServerKey(browser);
+    if (!key) return [];
+    if (!ui.remoteFavorites || typeof ui.remoteFavorites !== 'object' || Array.isArray(ui.remoteFavorites)) {
+        ui.remoteFavorites = {};
+    }
+    if (!Array.isArray(ui.remoteFavorites[key])) {
+        if (!create) return [];
+        ui.remoteFavorites[key] = [];
+    }
+    return ui.remoteFavorites[key];
+}
+
+function isRemoteFavorite(browser, path) {
+    var key = remoteFavoriteKey(path);
+    return !!path && remoteFavoritesForBrowser(browser, false).some(function (item) {
+        return remoteFavoriteKey(item.path) === key;
+    });
+}
+
+function addRemoteFavorite(browser, path) {
+    var value = String(path || '').trim();
+    if (!value || !remoteFavoriteServerKey(browser) || isRemoteFavorite(browser, value)) return false;
+    var list = remoteFavoritesForBrowser(browser, true);
+    if (list.length >= 30) {
+        toast('每台服务器最多保留 30 个远程收藏位置', 'info');
+        return false;
+    }
+    list.push({ path: value, name: remoteFavoriteLabel(value) });
+    saveUi();
+    return true;
+}
+
+function removeRemoteFavorite(browser, path) {
+    var list = remoteFavoritesForBrowser(browser, false);
+    var key = remoteFavoriteKey(path);
+    var before = list.length;
+    var next = list.filter(function (item) { return remoteFavoriteKey(item.path) !== key; });
+    if (next.length === before) return false;
+    var serverKey = remoteFavoriteServerKey(browser);
+    if (serverKey) {
+        if (next.length) ui.remoteFavorites[serverKey] = next;
+        else delete ui.remoteFavorites[serverKey];
+    }
+    saveUi();
+    return true;
+}
+
+function updateRemoteFavoriteButton(browser) {
+    if (!browser || !browser.els || !browser.els.favorite) return;
+    var button = browser.els.favorite;
+    var session = remoteFavoriteSession(browser);
+    var hasSession = !!session;
+    var favorited = hasSession && !!browser.path && isRemoteFavorite(browser, browser.path);
+    var active = !!(remoteFavoritesWindow.visible && remoteFavoritesWindow.browserId === browser.id);
+    button.disabled = !hasSession;
+    button.classList.toggle('favorited', favorited);
+    button.classList.toggle('active', active);
+    button.title = hasSession ? (active ? '关闭收藏夹' : '打开收藏夹') : '连接服务器后可使用收藏夹';
+    if (favorited) button.title += '（当前目录已收藏）';
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-expanded', active ? 'true' : 'false');
+    button.innerHTML = '<i class="fa-' + (favorited ? 'solid' : 'regular') + ' fa-star"></i>';
+}
+
+function toggleCurrentRemoteFavorite(browser) {
+    var session = remoteFavoriteSession(browser);
+    if (!session || !browser.path) {
+        toast(!session ? '请先连接服务器' : '请先打开一个远程文件夹', 'info');
+        return;
+    }
+    var name = remoteFavoriteLabel(browser.path);
+    if (isRemoteFavorite(browser, browser.path)) {
+        removeRemoteFavorite(browser, browser.path);
+        toast('已取消收藏 ' + name, 'info');
+    } else if (addRemoteFavorite(browser, browser.path)) {
+        toast('已收藏 ' + name, 'success');
+    }
+    updateRemoteFavoriteButton(browser);
+    renderRemoteFavoritesWindow();
+}
+
+function raiseRemoteFavoritesWindow() {
+    if (!remoteFavoritesWindow.root) return;
+    remoteFavoritesWindow.z += 1;
+    remoteFavoritesWindow.root.style.zIndex = String(remoteFavoritesWindow.z);
+}
+
+function positionRemoteFavoritesWindow(browser) {
+    var win = remoteFavoritesWindow.root;
+    if (!win) return;
+    var width = Math.min(370, Math.max(300, Math.round(window.innerWidth * 0.29)));
+    var count = remoteFavoritesForBrowser(browser, false).length;
+    var height = count ? Math.min(450, Math.max(245, 150 + Math.min(count, 7) * 48)) : 255;
+    win.style.width = width + 'px';
+    win.style.height = height + 'px';
+
+    var anchor = browser && browser.root;
+    var rect = anchor && !anchor.hidden ? anchor.getBoundingClientRect() : null;
+    var left = window.innerWidth - width - 32;
+    var top = 88;
+    if (rect && rect.width > 0) {
+        left = rect.right + 12;
+        if (left + width > window.innerWidth - 12) left = rect.left - width - 12;
+        top = Math.max(12, Math.min(rect.top + 8, window.innerHeight - height - 12));
+    }
+    left = Math.max(12, Math.min(left, Math.max(12, window.innerWidth - width - 12)));
+    top = Math.max(12, Math.min(top, Math.max(12, window.innerHeight - height - 12)));
+    win.style.left = Math.round(left) + 'px';
+    win.style.top = Math.round(top) + 'px';
+}
+
+function clampRemoteFavoritesWindow() {
+    var win = remoteFavoritesWindow.root;
+    if (!win) return;
+    var width = win.offsetWidth || 330;
+    var height = win.offsetHeight || 380;
+    var rect = win.getBoundingClientRect();
+    win.style.left = Math.round(Math.max(12, Math.min(rect.left,
+        Math.max(12, window.innerWidth - width - 12)))) + 'px';
+    win.style.top = Math.round(Math.max(12, Math.min(rect.top,
+        Math.max(12, window.innerHeight - height - 12)))) + 'px';
+}
+
+function enableRemoteFavoritesDrag(win, head) {
+    head.addEventListener('pointerdown', function (event) {
+        if (event.button !== 0 || (event.target.closest && event.target.closest('button'))) return;
+        var rect = win.getBoundingClientRect();
+        remoteFavoritesWindow.drag = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            left: rect.left,
+            top: rect.top
+        };
+        head.classList.add('dragging');
+        try { head.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+        event.preventDefault();
+    });
+    head.addEventListener('pointermove', function (event) {
+        var drag = remoteFavoritesWindow.drag;
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        var width = win.offsetWidth || 330;
+        var height = win.offsetHeight || 380;
+        win.style.left = Math.round(Math.max(8, Math.min(drag.left + event.clientX - drag.startX,
+            Math.max(8, window.innerWidth - width - 8)))) + 'px';
+        win.style.top = Math.round(Math.max(8, Math.min(drag.top + event.clientY - drag.startY,
+            Math.max(8, window.innerHeight - height - 8)))) + 'px';
+        event.preventDefault();
+    });
+    function endDrag(event) {
+        var drag = remoteFavoritesWindow.drag;
+        if (!drag || (event && event.pointerId != null && event.pointerId !== drag.pointerId)) return;
+        remoteFavoritesWindow.drag = null;
+        head.classList.remove('dragging');
+    }
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    head.addEventListener('lostpointercapture', endDrag);
+}
+
+function ensureRemoteFavoritesWindow() {
+    if (remoteFavoritesWindow.root) return;
+    var win = document.createElement('div');
+    win.className = 'local-favorites-window remote-favorites-window';
+    win.setAttribute('role', 'dialog');
+    win.setAttribute('aria-label', '远程收藏夹');
+    win.tabIndex = -1;
+    win.hidden = true;
+    win.innerHTML = REMOTE_FAVORITES_TEMPLATE;
+    (document.getElementById('view-ssh') || document.body).appendChild(win);
+    remoteFavoritesWindow.root = win;
+    remoteFavoritesWindow.els = {
+        head: win.querySelector('.local-favorites-head'),
+        count: win.querySelector('.local-fav-count'),
+        server: win.querySelector('.remote-favorites-server'),
+        current: win.querySelector('.local-favorites-current-path'),
+        list: win.querySelector('.local-favorites-list'),
+        empty: win.querySelector('.local-favorites-empty'),
+        add: win.querySelector('.local-fav-add'),
+        close: win.querySelector('.local-fav-close')
+    };
+    var els = remoteFavoritesWindow.els;
+    if (els.close) els.close.addEventListener('click', closeRemoteFavoritesWindow);
+    if (els.add) els.add.addEventListener('click', function () {
+        var browser = fileBrowserById(remoteFavoritesWindow.browserId);
+        if (browser) toggleCurrentRemoteFavorite(browser);
+    });
+    if (els.list) {
+        els.list.addEventListener('dblclick', function (event) {
+            var row = event.target.closest ? event.target.closest('.local-favorite-row') : null;
+            if (!row || (event.target.closest && event.target.closest('.local-fav-remove'))) return;
+            openRemoteFavorite(row.dataset.path);
+        });
+        els.list.addEventListener('keydown', function (event) {
+            var row = event.target.closest ? event.target.closest('.local-favorite-row') : null;
+            if (!row || event.target !== row) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                openRemoteFavorite(row.dataset.path);
+            } else if (event.key === 'Delete') {
+                event.preventDefault();
+                removeRemoteFavoriteAndRefresh(row.dataset.path);
+            }
+        });
+    }
+    win.addEventListener('pointerdown', raiseRemoteFavoritesWindow, true);
+    win.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeRemoteFavoritesWindow();
+    });
+    if (els.head) enableRemoteFavoritesDrag(win, els.head);
+}
+
+function renderRemoteFavoritesWindow() {
+    if (!remoteFavoritesWindow.visible) return;
+    var browser = fileBrowserById(remoteFavoritesWindow.browserId);
+    if (!browser || browser.disposed) {
+        closeRemoteFavoritesWindow();
+        return;
+    }
+    ensureRemoteFavoritesWindow();
+    var els = remoteFavoritesWindow.els;
+    var session = remoteFavoriteSession(browser);
+    var favorites = remoteFavoritesForBrowser(browser, false);
+    var hasPath = !!(session && browser.path);
+    var currentFavorite = hasPath && isRemoteFavorite(browser, browser.path);
+    if (els.count) els.count.textContent = String(favorites.length);
+    if (els.server) {
+        els.server.textContent = session ? (session.title || session.host || '服务器') : '未连接';
+        els.server.title = session ? (session.username + '@' + session.host + ':' + session.port) : '';
+    }
+    if (els.current) {
+        els.current.textContent = hasPath ? browser.path : '未打开文件夹';
+        els.current.title = hasPath ? browser.path : '';
+    }
+    if (els.add) {
+        els.add.disabled = !hasPath;
+        els.add.classList.toggle('active', currentFavorite);
+        els.add.title = !hasPath ? '打开远程文件夹后可收藏' :
+            (currentFavorite ? '取消收藏当前文件夹' : '收藏当前文件夹');
+        els.add.setAttribute('aria-label', els.add.title);
+        els.add.innerHTML = '<i class="fa-' + (currentFavorite ? 'solid' : 'regular') + ' fa-star"></i>' +
+            '<span>' + (currentFavorite ? '取消收藏' : '收藏当前文件夹') + '</span>';
+    }
+    if (!els.list) return;
+    els.list.innerHTML = '';
+    els.list.classList.toggle('hidden', !favorites.length);
+    if (els.empty) els.empty.classList.toggle('hidden', !!favorites.length);
+    favorites.forEach(function (favorite) {
+        var active = hasPath && remoteFavoriteKey(favorite.path) === remoteFavoriteKey(browser.path);
+        var row = document.createElement('div');
+        row.className = 'local-favorite-row' + (active ? ' active' : '');
+        row.dataset.path = favorite.path;
+        row.tabIndex = 0;
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', active ? 'true' : 'false');
+        row.title = favorite.path + '\n双击打开';
+        var icon = document.createElement('i');
+        icon.className = 'fa-regular fa-folder';
+        row.appendChild(icon);
+        var info = document.createElement('div');
+        info.className = 'local-favorite-info';
+        var name = document.createElement('span');
+        name.className = 'local-favorite-name';
+        name.textContent = favorite.name || remoteFavoriteLabel(favorite.path);
+        var path = document.createElement('span');
+        path.className = 'local-favorite-path';
+        path.textContent = favorite.path;
+        info.appendChild(name);
+        info.appendChild(path);
+        row.appendChild(info);
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'local-fav-remove';
+        remove.title = '移除收藏';
+        remove.setAttribute('aria-label', '移除收藏 ' + name.textContent);
+        remove.innerHTML = '<i class="fa-regular fa-xmark"></i>';
+        remove.addEventListener('click', function (event) {
+            event.stopPropagation();
+            removeRemoteFavoriteAndRefresh(favorite.path);
+        });
+        row.appendChild(remove);
+        els.list.appendChild(row);
+    });
+    updateRemoteFavoriteButton(browser);
+}
+
+function removeRemoteFavoriteAndRefresh(path) {
+    var browser = fileBrowserById(remoteFavoritesWindow.browserId);
+    if (!browser) return;
+    var existing = remoteFavoritesForBrowser(browser, false).filter(function (item) {
+        return remoteFavoriteKey(item.path) === remoteFavoriteKey(path);
+    })[0];
+    if (!removeRemoteFavorite(browser, path)) return;
+    updateRemoteFavoriteButton(browser);
+    renderRemoteFavoritesWindow();
+    toast('已移除收藏 ' + (existing && existing.name || remoteFavoriteLabel(path)), 'info');
+}
+
+function openRemoteFavorite(path) {
+    var browser = fileBrowserById(remoteFavoritesWindow.browserId);
+    if (!browser || !remoteFavoriteSession(browser)) {
+        toast('请先连接服务器', 'error');
+        return;
+    }
+    if (!path) return;
+    loadBrowserDir(browser, path, { noFallback: true });
+    closeRemoteFavoritesWindow();
+}
+
+function openRemoteFavoritesWindow(browser) {
+    var session = remoteFavoriteSession(browser);
+    if (!browser || !session) {
+        toast('请先连接服务器', 'error');
+        return;
+    }
+    ensureRemoteFavoritesWindow();
+    var oldBrowser = fileBrowserById(remoteFavoritesWindow.browserId);
+    if (oldBrowser && oldBrowser !== browser) updateRemoteFavoriteButton(oldBrowser);
+    remoteFavoritesWindow.browserId = browser.id;
+    remoteFavoritesWindow.root.hidden = false;
+    if (!remoteFavoritesWindow.positioned || oldBrowser !== browser) {
+        positionRemoteFavoritesWindow(browser);
+        remoteFavoritesWindow.positioned = true;
+    } else {
+        clampRemoteFavoritesWindow();
+    }
+    remoteFavoritesWindow.visible = true;
+    raiseRemoteFavoritesWindow();
+    renderRemoteFavoritesWindow();
+    updateRemoteFavoriteButton(browser);
+    try { remoteFavoritesWindow.root.focus(); } catch (err) { /* ignore */ }
+}
+
+function closeRemoteFavoritesWindow() {
+    if (!remoteFavoritesWindow.root || !remoteFavoritesWindow.visible) return;
+    var browser = fileBrowserById(remoteFavoritesWindow.browserId);
+    remoteFavoritesWindow.visible = false;
+    remoteFavoritesWindow.root.hidden = true;
+    remoteFavoritesWindow.browserId = '';
+    if (browser) updateRemoteFavoriteButton(browser);
+    if (browser && browser.els.favorite) {
+        try { browser.els.favorite.focus(); } catch (err) { /* ignore */ }
+    }
+}
+
+function toggleRemoteFavoritesWindow(browser) {
+    if (remoteFavoritesWindow.visible && remoteFavoritesWindow.browserId === browser.id) {
+        closeRemoteFavoritesWindow();
+    } else {
+        openRemoteFavoritesWindow(browser);
+    }
+}
+
 function browserSession(browser) {
     if (!browser) return null;
     var session = browser.docked ? getActiveSession() : findSession(browser.sessionId);
@@ -210,6 +659,7 @@ function updateFileContextMenu(browser) {
     var copy = browser.els.contextCopy;
     var cut = browser.els.contextCut;
     var paste = browser.els.contextPaste;
+    var edit = browser.els.contextEdit;
     var remove = browser.els.contextDelete;
     var canCreate = !!(session && browser.path);
     if (browser.els.contextNewFile) browser.els.contextNewFile.disabled = !canCreate;
@@ -229,10 +679,29 @@ function updateFileContextMenu(browser) {
         paste.title = canPaste ? '' : fileClipboard && fileClipboard.items.length
             ? '源 SSH 会话需要保持连接' : '剪贴板为空';
     }
+    if (edit) {
+        var editEntry = selectedCount === 1 ? selectedFileEntries(browser)[0] : null;
+        var canEdit = !!(editEntry && editEntry.type !== 'dir' && session);
+        edit.disabled = !canEdit;
+        edit.title = canEdit ? '在线编辑（Ctrl+E）' : '请选择一个文件';
+    }
     if (remove) {
         remove.disabled = !selectedCount || !session;
         remove.querySelector('span').textContent = '删除' + (selectedCount ? ' (' + selectedCount + ')' : '');
     }
+}
+
+function editSelectedRemoteFile(browser) {
+    var selected = selectedFileEntries(browser);
+    if (selected.length !== 1) {
+        toast(selected.length ? '请只选择一个文件编辑' : '请先选择要编辑的文件', 'info');
+        return;
+    }
+    if (selected[0].type === 'dir') {
+        toast('文件夹不能编辑，请选择文件', 'info');
+        return;
+    }
+    openEditor(browser, selected[0]);
 }
 
 function openFileContextMenu(browser, event) {
@@ -660,6 +1129,7 @@ function mountFileBrowser(browser, container) {
         contextMenu: body.querySelector('.files-context-menu'),
         contextNewFile: body.querySelector('.files-context-newfile'),
         contextNewDir: body.querySelector('.files-context-newdir'),
+        contextEdit: body.querySelector('.files-context-edit'),
         contextCopy: body.querySelector('.files-context-copy'),
         contextCut: body.querySelector('.files-context-cut'),
         contextPaste: body.querySelector('.files-context-paste'),
@@ -674,6 +1144,7 @@ function mountFileBrowser(browser, container) {
         transferClear: body.querySelector('.files-transfer-clear'),
         uploadInput: body.querySelector('.files-upload-input'),
         upload: body.querySelector('.files-act-upload'),
+        favorite: body.querySelector('.files-act-favorite'),
         syncTerminal: body.querySelector('.files-act-sync-terminal'),
         newWindow: body.querySelector('.files-act-window'),
         refresh: body.querySelector('.files-act-refresh'),
@@ -682,8 +1153,9 @@ function mountFileBrowser(browser, container) {
     };
     if (browser.els.contextMenu) document.body.appendChild(browser.els.contextMenu);
     if (browser.els.list) {
+        browser.els.list.tabIndex = 0;
         browser.els.list.title = 'Ctrl/⌘ 点击多选，Shift 点击范围选择；拖动空白处框选，按住 Alt 可从项目上开始框选；' +
-            '拖动选中项可移动；右键可新建 / 复制 / 移动 / 删除';
+            '拖动选中项可移动；Ctrl+E 编辑选中文件；右键可新建 / 编辑 / 复制 / 移动 / 删除';
     }
 
     if (browser.els.head) {
@@ -777,6 +1249,18 @@ function bindFileBrowser(browser) {
         });
     }
 
+    if (els.favorite) {
+        els.favorite.addEventListener('click', function () {
+            toggleRemoteFavoritesWindow(browser);
+        });
+    }
+
+    updateRemoteFavoriteButton(browser);
+
+    if (els.contextEdit) els.contextEdit.addEventListener('click', function () {
+        hideFileContextMenu(browser);
+        editSelectedRemoteFile(browser);
+    });
     if (els.contextCopy) els.contextCopy.addEventListener('click', function () {
         hideFileContextMenu(browser);
         setFileClipboard(browser, 'copy');
@@ -831,6 +1315,9 @@ function bindFileBrowser(browser) {
             } else if (command && key === 'v') {
                 e.preventDefault();
                 pasteRemoteItems(browser);
+            } else if (command && key === 'e') {
+                e.preventDefault();
+                editSelectedRemoteFile(browser);
             } else if (command && key === 'a') {
                 e.preventDefault();
                 setFileSelection(browser, browser.entries.map(function (entry) { return entry.name; }),
@@ -868,6 +1355,11 @@ function bindFileBrowser(browser) {
                 e.preventDefault();
                 e.stopPropagation();
                 pasteRemoteItems(browser);
+                hideFileContextMenu(browser);
+            } else if (command && key === 'e') {
+                e.preventDefault();
+                e.stopPropagation();
+                editSelectedRemoteFile(browser);
                 hideFileContextMenu(browser);
             } else if (e.key === 'Delete') {
                 e.preventDefault();
@@ -934,6 +1426,7 @@ function bindFileBrowser(browser) {
         els.list.addEventListener('mousedown', function (e) {
             var rowTarget = e.target.closest ? e.target.closest('.file-row') : null;
             if (e.button !== 0 || (e.target.closest && e.target.closest('button')) || (rowTarget && !e.altKey)) return;
+            if (!rowTarget) els.list.focus();
             var rect = els.list.getBoundingClientRect();
             var startX = e.clientX;
             var startY = e.clientY;
@@ -1152,6 +1645,10 @@ function renderFilesPlaceholder(browser, message) {
     }
     setBrowserStatus(browser, '—', false);
     refreshFileSelection(browser);
+    if (remoteFavoritesWindow.visible && remoteFavoritesWindow.browserId === browser.id) {
+        renderRemoteFavoritesWindow();
+    }
+    updateRemoteFavoriteButton(browser);
 }
 
 function renderBreadcrumb(browser) {
@@ -1243,6 +1740,7 @@ function buildFileRow(browser, entry) {
 
     row.addEventListener('click', function (e) {
         selectFileEntry(browser, entry, e);
+        row.focus();
     });
     row.addEventListener('dblclick', function () { openFileEntry(browser, entry); });
     row.addEventListener('keydown', function (e) {
@@ -1272,6 +1770,7 @@ function renderFiles(browser) {
     if (browser.els.path) browser.els.path.value = browser.path || '';
     renderBreadcrumb(browser);
     renderBrowserTitle(browser);
+    updateRemoteFavoriteButton(browser);
 
     if (browser.els.empty) {
         var empty = !browser.entries.length;
@@ -1295,6 +1794,9 @@ function renderFiles(browser) {
             (browser.entries.length - dirs) + ' 个文件', false);
     } else {
         setBrowserStatus(browser, '空目录', false);
+    }
+    if (remoteFavoritesWindow.visible && remoteFavoritesWindow.browserId === browser.id) {
+        renderRemoteFavoritesWindow();
     }
 }
 
@@ -1394,6 +1896,7 @@ function syncFileBrowsers() {
     fileBrowsers.slice().forEach(function (browser) {
         syncFileBrowser(browser);
     });
+    if (remoteFavoritesWindow.visible) renderRemoteFavoritesWindow();
 }
 
 function syncFilesPanel() {

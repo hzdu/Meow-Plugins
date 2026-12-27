@@ -1102,6 +1102,12 @@ class SshBridge {
                     if (session.finished) return;
                     self.log('info', 'SSH 认证成功 ' + username + '@' + hostId);
 
+                    // 交互式终端对单个按键非常敏感。Node 的 TCP socket 默认可能
+                    // 启用 Nagle 算法，连续输入时会把小包合并后再发送，造成明显的
+                    // 回显延迟。SSH2 暴露了对应的 Client API，在打开 shell 前关闭
+                    // Nagle，文件传输仍可正常使用自己的流控。
+                    try { client.setNoDelay(true); } catch (err) { /* optional */ }
+
                     if (session.hostKey) {
                         const isNewHostKey = !self.knownHosts[hostId];
                         if (isNewHostKey) {

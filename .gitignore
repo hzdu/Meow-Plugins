@@ -7,4 +7,7 @@ dev/
 node_modules/
 .freebuff/
 .dsh-project-memory/
-AGENT.MD
+AGENTS.MD
+HANDOFF.md
+新会话一键续接开场白.txt
+*.php

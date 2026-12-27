@@ -103,6 +103,11 @@ function closeFileBrowser(browser) {
     });
 
     function dispose() {
+        if (typeof remoteFavoritesWindow !== 'undefined' && remoteFavoritesWindow.visible &&
+            remoteFavoritesWindow.browserId === browser.id &&
+            typeof closeRemoteFavoritesWindow === 'function') {
+            closeRemoteFavoritesWindow();
+        }
         browser.disposed = true;
         if (browser.dismissContextHandler) document.removeEventListener('mousedown', browser.dismissContextHandler);
         hideFileContextMenu(browser);
@@ -191,8 +196,11 @@ function resetEditor() {
         dirty: false,
         saving: false
     };
-    var text = $('file-editor-text');
-    if (text) text.value = '';
+    if (typeof sshFileEditorSetContent === 'function') sshFileEditorSetContent('');
+    else {
+        var text = $('file-editor-text');
+        if (text) text.value = '';
+    }
     updateEditorState('已保存', '');
 }
 
@@ -246,14 +254,18 @@ function openEditor(browser, entry) {
         $('file-editor-name').textContent = entry.name;
         $('file-editor-path').textContent = target;
         $('file-editor-path').title = target;
-        $('file-editor-text').value = text;
+        if (typeof sshFileEditorSetContent === 'function') sshFileEditorSetContent(text);
+        else $('file-editor-text').value = text;
         var saveButton = $('btn-file-editor-save');
         if (saveButton) saveButton.textContent = '保存到服务器';
         updateEditorState('已保存', '');
         setBrowserStatus(browser, '已打开 ' + entry.name + '（' + formatBytes(file.size) + '）', false);
 
         openModal('ssh-file-editor-modal');
-        setTimeout(function () { $('file-editor-text').focus(); }, 60);
+        setTimeout(function () {
+            if (typeof sshFileEditorRefresh === 'function') sshFileEditorRefresh();
+            $('file-editor-text').focus();
+        }, 60);
     }).catch(function (err) {
         setBrowserStatus(browser, err.message || '读取文件失败', true);
         toast('读取文件失败：' + (err.message || '未知错误'), 'error');
@@ -313,14 +325,18 @@ function openLocalEditor(entry) {
         $('file-editor-name').textContent = entry.name;
         $('file-editor-path').textContent = target;
         $('file-editor-path').title = target;
-        $('file-editor-text').value = text;
+        if (typeof sshFileEditorSetContent === 'function') sshFileEditorSetContent(text);
+        else $('file-editor-text').value = text;
         var saveButton = $('btn-file-editor-save');
         if (saveButton) saveButton.textContent = '保存到本机';
         updateEditorState('已保存', '');
         setLocalStatus('已打开 ' + entry.name + '（' + formatBytes(result.size) + '）', false);
 
         openModal('ssh-file-editor-modal');
-        setTimeout(function () { $('file-editor-text').focus(); }, 60);
+        setTimeout(function () {
+            if (typeof sshFileEditorRefresh === 'function') sshFileEditorRefresh();
+            $('file-editor-text').focus();
+        }, 60);
     }).catch(function (err) {
         setLocalStatus(err.message || '读取本地文件失败', true);
         toast('读取本地文件失败：' + (err.message || '未知错误'), 'error');

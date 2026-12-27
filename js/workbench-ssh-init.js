@@ -219,6 +219,7 @@ function bindStatic() {
             editorText.value = value.slice(0, start) + indent + value.slice(end);
             editorText.selectionStart = start + indent.length;
             editorText.selectionEnd = start + indent.length;
+            if (typeof sshFileEditorRefresh === 'function') sshFileEditorRefresh();
             if (!fileEditor.dirty) {
                 fileEditor.dirty = true;
                 updateEditorState('未保存', 'dirty');
@@ -437,7 +438,9 @@ function normalizeUi(savedUi) {
         },
         sidebarCollapsed: !!savedUi.sidebarCollapsed,
         localShowHidden: !!savedUi.localShowHidden,
-        localFavorites: normalizeLocalFavorites(savedUi.localFavorites)
+        localFavorites: normalizeLocalFavorites(savedUi.localFavorites),
+        remoteFavorites: typeof normalizeRemoteFavorites === 'function'
+            ? normalizeRemoteFavorites(savedUi.remoteFavorites) : {}
     };
 }
 
