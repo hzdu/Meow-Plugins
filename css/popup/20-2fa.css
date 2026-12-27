@@ -45,6 +45,12 @@
     color: #6366f1;
 }
 
+/* 排序按钮：倒序时高亮，与默认顺序区分 */
+#fa-sort-btn.sort-desc {
+    background: #eef2ff;
+    color: #6366f1;
+}
+
 .q-list {
     list-style: none;
     flex: 1;
@@ -182,6 +188,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-height: 46px;
     padding: 8px 12px;
     background: #f0fdf4;
     border: 1px solid #bbf7d0;
@@ -196,11 +203,12 @@
 }
 
 .fa-code-value {
-    font-size: 24px;
+    font-size: 18px;
+    line-height: 1.2;
     font-weight: 700;
     color: #16a34a;
     font-family: 'Roboto Mono', monospace;
-    letter-spacing: 3px;
+    letter-spacing: 2px;
     flex: 1;
     text-align: center;
     user-select: all;

@@ -226,10 +226,11 @@ function setup2FACardDrag(container) {
             return;
         }
 
-        // DOM 顺序即保存顺序；顺序未变化时不写存储、不重渲染（重渲染会重启取码定时器）
+        // DOM 顺序即保存顺序；倒序显示时 DOM 与数据顺序相反，写回前反转
         const domIds = Array.from(container.querySelectorAll('.fa-card')).map(c => String(c.dataset.id));
         const accountById = new Map(my2faAccounts.map(a => [String(a.id), a]));
         const newOrder = domIds.map(id => accountById.get(id)).filter(Boolean);
+        if (faSortDir === 'desc') newOrder.reverse();
         my2faAccounts.forEach(a => {
             if (!domIds.includes(String(a.id))) newOrder.push(a);
         });
@@ -318,6 +319,8 @@ function setup2FACardDrag(container) {
 }
 
 function render2FA() {
+    updateFASortButton();
+
     // 清除所有定时器
     Object.keys(faRefreshIntervals).forEach(id => {
         clearInterval(faRefreshIntervals[id]);
@@ -335,7 +338,8 @@ function render2FA() {
 
     faEmpty.classList.add('hidden');
 
-    my2faAccounts.forEach((account) => {
+    const displayAccounts = faSortDir === 'desc' ? my2faAccounts.slice().reverse() : my2faAccounts;
+    displayAccounts.forEach((account) => {
         const card = document.createElement('div');
         card.className = 'fa-card';
         card.dataset.id = account.id;
@@ -459,6 +463,27 @@ function start2FATimer(account) {
     }
 }
 
+// === 列表排序（顺序 / 倒序）===
+// 只改变显示顺序，不改写 my2faAccounts 的保存顺序；拖拽排序写回时会按当前方向换算
+function updateFASortButton() {
+    if (!faSortBtn) return;
+    const isDesc = faSortDir === 'desc';
+    faSortBtn.classList.toggle('sort-desc', isDesc);
+    const titleKey = isDesc ? '2fa_sort_desc' : '2fa_sort_asc';
+    faSortBtn.title = meowI18n.t(titleKey);
+    // 同步 data-i18n-title，语言切换重刷文案时仍保持当前方向
+    faSortBtn.setAttribute('data-i18n-title', titleKey);
+    const icon = faSortBtn.querySelector('i');
+    if (icon) icon.className = `fa-regular ${isDesc ? 'fa-arrow-down-wide-short' : 'fa-arrow-up-wide-short'}`;
+}
+
+function toggleFASortDir() {
+    faSortDir = faSortDir === 'desc' ? 'asc' : 'desc';
+    chrome.storage.local.set({ 'meow_2fa_sort_dir': faSortDir });
+    render2FA();
+    showToast(meowI18n.t(faSortDir === 'desc' ? '2fa_sort_to_desc' : '2fa_sort_to_asc'));
+}
+
 // 本地模式下等到 30 秒时间片边界再刷新，避免显示上一时间片的过期验证码
 function scheduleLocalRefresh(account) {
     const nextBoundary = (Math.floor(Date.now() / 1000 / FA_STEP_SECONDS) + 1) * FA_STEP_SECONDS * 1000;
@@ -466,6 +491,19 @@ function scheduleLocalRefresh(account) {
         fetchSingle2FACode(account);
         scheduleLocalRefresh(account);
     }, Math.max(1000, nextBoundary - Date.now()));
+}
+
+// 自动获取关闭时，手动点击「点击获取」或刷新按钮取码后也要补上周期刷新，
+// 否则倒计时走完就没有下一个验证码了
+function ensure2FARefresh(account) {
+    if (faRefreshIntervals[account.id]) return;
+    if (faComputeMode === 'local') {
+        scheduleLocalRefresh(account);
+    } else {
+        faRefreshIntervals[account.id] = setInterval(() => {
+            fetchSingle2FACode(account);
+        }, FA_STEP_SECONDS * 1000);
+    }
 }
 
 function updateTimerProgress(id, elapsed) {
@@ -500,6 +538,9 @@ async function fetchSingle2FACode(account) {
         // 显示倒计时圆环
         const timerEl = document.querySelector(`.fa-card[data-id="${account.id}"] .fa-timer`);
         if (timerEl) timerEl.style.display = '';
+
+        // 手动取码后确保后续周期刷新已启动
+        ensure2FARefresh(account);
 
         // 获取验证码成功后启动倒计时动画（如果尚未启动）
         if (!faRefreshIntervals[account.id + '_timeout']) {
@@ -653,81 +694,6 @@ function export2FABackup() {
     showToast(`已导出 ${lines.length} 个密钥`);
 }
 
-// ===== 扫描当前网页上的二维码 =====
-// 页面上的 2FA 二维码可能是 <img>、<canvas>、SVG 甚至 CSS 绘制，
-// 直接读取元素会遇到跨域污染画布的问题，所以统一截取当前标签页可见区域，
-// 再用本地 jsQR（js/vendor/jsQR.js）解码。二维码需要完整出现在可见区域内。
-async function captureVisibleTabForQR() {
-    if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.captureVisibleTab) {
-        throw new Error('capture-unavailable');
-    }
-
-    let windowId;
-    try {
-        // 侧边栏所在窗口不一定是最后聚焦窗口，优先用 getCurrent
-        const currentWindow = await chrome.windows.getCurrent();
-        if (currentWindow && typeof currentWindow.id === 'number') windowId = currentWindow.id;
-    } catch (err) {
-        // 忽略，退回默认窗口
-    }
-
-    let dataUrl;
-    try {
-        dataUrl = windowId === undefined
-            ? await chrome.tabs.captureVisibleTab({ format: 'png' })
-            : await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
-    } catch (err) {
-        // 指定窗口失败时退回默认窗口再试一次
-        if (windowId === undefined) throw err;
-        dataUrl = await chrome.tabs.captureVisibleTab({ format: 'png' });
-    }
-
-    if (!dataUrl) throw new Error('empty-capture');
-    return dataUrl;
-}
-
-function decodeQRFromDataUrl(dataUrl) {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-            try {
-                const naturalWidth = img.naturalWidth || img.width;
-                const naturalHeight = img.naturalHeight || img.height;
-                if (!naturalWidth || !naturalHeight) {
-                    resolve(null);
-                    return;
-                }
-
-                // 超大截图先等比缩到 2200px 内，兼顾识别率和耗时
-                const scale = Math.min(1, 2200 / Math.max(naturalWidth, naturalHeight));
-                const width = Math.max(1, Math.round(naturalWidth * scale));
-                const height = Math.max(1, Math.round(naturalHeight * scale));
-
-                const canvas = document.createElement('canvas');
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d', { willReadFrequently: true });
-                if (!ctx) {
-                    resolve(null);
-                    return;
-                }
-                ctx.drawImage(img, 0, 0, width, height);
-
-                if (typeof jsQR !== 'function') {
-                    reject(new Error('jsQR-missing'));
-                    return;
-                }
-                const pixels = ctx.getImageData(0, 0, width, height);
-                resolve(jsQR(pixels.data, width, height, { inversionAttempts: 'attemptBoth' }));
-            } catch (err) {
-                reject(err);
-            }
-        };
-        img.onerror = () => reject(new Error('image-decode-failed'));
-        img.src = dataUrl;
-    });
-}
-
 // 解析 otpauth://totp/Issuer:account?secret=XXX&issuer=Issuer
 // 返回 { name, key }；Google Authenticator 迁移码返回 { migration: true }；无法识别返回 null
 function parseOtpAuthUri(text) {
@@ -765,6 +731,42 @@ function parseOtpAuthUri(text) {
     return { name: name, key: secret };
 }
 
+// 解析一次解码结果：none 未识别到二维码 / invalid 非 2FA 二维码 / migration 迁移码 / duplicate 已存在 / ok 可用
+function resolve2FAQRResult(qrResult) {
+    if (!qrResult || !qrResult.data) return { status: 'none' };
+    const parsed = parseOtpAuthUri(qrResult.data);
+    if (!parsed) return { status: 'invalid' };
+    if (parsed.migration) return { status: 'migration' };
+    if (my2faAccounts.some(account => account.key === parsed.key)) return { status: 'duplicate' };
+    return { status: 'ok', parsed: parsed };
+}
+
+// 展示解码结果；返回 true 表示流程可以结束，false 表示自动识别未命中、继续让用户框选
+function apply2FAQRResult(outcome, fromSelection) {
+    switch (outcome.status) {
+        case 'ok':
+            // 复用添加弹窗：填好名称与密钥，由用户确认后保存，避免误扫直接入库
+            open2FAModal(null);
+            faNameInput.value = outcome.parsed.name;
+            faKeyInput.value = outcome.parsed.key;
+            setTimeout(() => faSaveBtn.focus(), 120);
+            showToast(meowI18n.t('2fa_scan_found'));
+            return true;
+        case 'migration':
+            showToast(meowI18n.t('2fa_scan_migration'));
+            return true;
+        case 'duplicate':
+            showToast(meowI18n.t('2fa_scan_duplicate'));
+            return true;
+        case 'invalid':
+            showToast(meowI18n.t(fromSelection ? '2fa_scan_select_invalid' : '2fa_scan_invalid'));
+            return fromSelection;
+        default:
+            showToast(meowI18n.t(fromSelection ? '2fa_scan_select_not_found' : '2fa_scan_not_found'));
+            return fromSelection;
+    }
+}
+
 async function scanQRCodeFromPage() {
     if (!faScanBtn || faScanBtn.classList.contains('scanning')) return;
 
@@ -774,32 +776,27 @@ async function scanQRCodeFromPage() {
     try {
         const dataUrl = await captureVisibleTabForQR();
         const qrResult = await decodeQRFromDataUrl(dataUrl);
+        if (apply2FAQRResult(resolve2FAQRResult(qrResult), false)) return;
 
-        if (!qrResult || !qrResult.data) {
-            showToast(meowI18n.t('2fa_scan_not_found'));
+        // 自动识别不到有效二维码：让用户在网页上拖动框选二维码区域再识别一次
+        let rect;
+        try {
+            rect = await promptQRRegionSelection(meowI18n.t('2fa_scan_select_hint'));
+        } catch (selectErr) {
+            console.warn('[2FA] 框选二维码失败:', selectErr);
+            showToast(meowI18n.t('2fa_scan_select_unavailable'));
             return;
         }
-
-        const parsed = parseOtpAuthUri(qrResult.data);
-        if (!parsed) {
-            showToast(meowI18n.t('2fa_scan_invalid'));
-            return;
-        }
-        if (parsed.migration) {
-            showToast(meowI18n.t('2fa_scan_migration'));
-            return;
-        }
-        if (my2faAccounts.some(account => account.key === parsed.key)) {
-            showToast(meowI18n.t('2fa_scan_duplicate'));
+        if (!rect) {
+            showToast(meowI18n.t('2fa_scan_select_cancelled'));
             return;
         }
 
-        // 复用添加弹窗：填好名称与密钥，由用户确认后保存，避免误扫直接入库
-        open2FAModal(null);
-        faNameInput.value = parsed.name;
-        faKeyInput.value = parsed.key;
-        setTimeout(() => faSaveBtn.focus(), 120);
-        showToast(meowI18n.t('2fa_scan_found'));
+        showToast(meowI18n.t('2fa_scan_scanning'));
+        // 框选结束时遮罩已移除，重新截图后只裁剪框选区域解码
+        const regionDataUrl = await captureVisibleTabForQR();
+        const regionResult = await decodeQRFromDataUrl(regionDataUrl, rect);
+        apply2FAQRResult(resolve2FAQRResult(regionResult), true);
     } catch (err) {
         console.warn('[2FA] 扫描二维码失败:', err);
         showToast(meowI18n.t('2fa_scan_failed'));
@@ -819,6 +816,11 @@ function setup2FALogic() {
     // 扫描当前网页二维码
     if (faScanBtn) {
         faScanBtn.addEventListener('click', scanQRCodeFromPage);
+    }
+
+    // 顺序 / 倒序切换
+    if (faSortBtn) {
+        faSortBtn.addEventListener('click', toggleFASortDir);
     }
 
     // 导入备份按钮

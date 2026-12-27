@@ -6,8 +6,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Meow Workbench</title>
-    <link rel="stylesheet" href="../css/workbench.css">
     <link rel="stylesheet" href="../css/workbench-ssh.css">
+    <!-- 工作台外壳放在 SSH 样式之后，统一收束透明玻璃层级 -->
+    <link rel="stylesheet" href="../css/workbench.css">
     <link rel="stylesheet" href="../css/vendor/xterm.css">
     <link rel="stylesheet" href="../css/meow-confirm.css">
     <!-- 与侧边栏一致的 Font Awesome 图标集，必须走 js/cdn-styles.js 异步注入，
@@ -19,6 +20,12 @@
 </head>
 
 <body tabindex="-1">
+    <div class="ambient-scene" aria-hidden="true">
+        <span class="ambient-orb ambient-orb-violet"></span>
+        <span class="ambient-orb ambient-orb-cyan"></span>
+        <span class="ambient-orb ambient-orb-rose"></span>
+        <span class="ambient-haze"></span>
+    </div>
     <div class="app-frame">
         <!-- ================= 顶部：品牌 + 分段式 TAB ================= -->
         <header class="topbar">

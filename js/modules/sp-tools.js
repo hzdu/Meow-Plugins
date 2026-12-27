@@ -62,6 +62,49 @@ const fetchIpLocation = async (ip) => {
     return null;
 };
 
+// 油价查询：60s API 的油价数据抓自上游站点，上游偶发 522 时接口会返回 code=500 / message="HTTP 522"
+// 因此多镜像并行 + 失败重试，任一镜像返回有效数据即采用
+// 优先 /v3（参数 location，字段为 camelCase），同时兼容 /v2（参数 region，返回 { code, message, data } 包装）
+const FUEL_API_SOURCES = [
+    'https://60s.ctnis.com/v3/fuel-price?location=',
+    'https://60s.viki.moe/v3/fuel-price?location=',
+    'https://60s.ctnis.com/v2/fuel-price?region=',
+    'https://60s.viki.moe/v2/fuel-price?region='
+];
+const FUEL_FETCH_TIMEOUT = 15000;
+const FUEL_FETCH_ROUNDS = 2;
+const parseFuelResponse = (res) => {
+    if (!res) throw new Error('invalid fuel response');
+    // v2 响应带 { code, message, data } 包装；v3 直接返回业务数据，错误为 { error: { code, message } }
+    const data = res.code !== undefined ? (res.code === 200 ? res.data : null) : res;
+    if (!data || !Array.isArray(data.items) || !data.items.length) {
+        throw new Error((res && res.message) || (res.error && res.error.message) || 'invalid fuel response');
+    }
+    return data;
+};
+const fetchFuelPriceOnce = async (baseUrl, region, signal) => {
+    const resp = await fetch(baseUrl + encodeURIComponent(region), { signal });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const res = await resp.json();
+    return parseFuelResponse(res);
+};
+const fetchFuelPrice = async (region) => {
+    let lastError = null;
+    for (let round = 0; round < FUEL_FETCH_ROUNDS; round++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), FUEL_FETCH_TIMEOUT);
+        try {
+            return await Promise.any(FUEL_API_SOURCES.map(src => fetchFuelPriceOnce(src, region, controller.signal)));
+        } catch (err) {
+            lastError = (err && Array.isArray(err.errors) && err.errors[0]) || err;
+        } finally {
+            clearTimeout(timer);
+            controller.abort();
+        }
+    }
+    throw lastError || new Error('fuel price fetch failed');
+};
+
 // ================== TOOLS (工具逻辑) ==================
 // IPINFO API Key：读取 + 保存
 function initIpinfoKey() {
@@ -624,34 +667,26 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
             btnFuelQuery.textContent = meowI18n.t('msg_search_loading');
 
             try {
-                const response = await fetch(`https://60s.ctnis.com/v2/fuel-price?region=${encodeURIComponent(region)}`);
-                const res = await response.json();
+                const data = await fetchFuelPrice(region);
 
-                if (res.code === 200 && res.data) {
-                    fuelResultArea.classList.remove('hidden');
-                    fuelRegionName.textContent = res.data.region || region;
-                    fuelUpdatedTime.textContent = res.data.updated || '--';
+                fuelResultArea.classList.remove('hidden');
+                fuelRegionName.textContent = data.region || region;
+                fuelUpdatedTime.textContent = data.updated || '--';
 
-                    // Render price list
-                    fuelPriceList.innerHTML = '';
-                    if (res.data.items && Array.isArray(res.data.items)) {
-                        res.data.items.forEach(item => {
-                            const div = document.createElement('div');
-                            div.className = 'fuel-price-item';
-                            div.innerHTML = `
-                                <span class="fuel-price-name">${escapeHtml(item.name)}</span>
-                                <span class="fuel-price-value">${escapeHtml(item.price_desc || (item.price + meowI18n.t('fuel_price_unit')))}</span>
-                            `;
-                            fuelPriceList.appendChild(div);
-                        });
-                    }
-                } else {
-                    showToast(res.message || meowI18n.t('msg_query_failed'));
-                    fuelResultArea.classList.add('hidden');
-                }
+                // Render price list
+                fuelPriceList.innerHTML = '';
+                data.items.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'fuel-price-item';
+                    div.innerHTML = `
+                        <span class="fuel-price-name">${escapeHtml(item.name)}</span>
+                        <span class="fuel-price-value">${escapeHtml(item.priceText || item.price_desc || (item.price + meowI18n.t('fuel_price_unit')))}</span>
+                    `;
+                    fuelPriceList.appendChild(div);
+                });
             } catch (error) {
                 console.error('Fuel price fetch error:', error);
-                showToast(meowI18n.t('msg_network_error'));
+                showToast(meowI18n.t('msg_fuel_unavailable'));
                 fuelResultArea.classList.add('hidden');
             }
 
@@ -1455,4 +1490,142 @@ function setupStringTool() {
     });
 
     render();
+}
+
+// ================== 二维码工具（扫描网页 / 输入生成） ==================
+function setupQRTool() {
+    const scanBtn = document.getElementById('btn-qr-scan-page');
+    const scanResult = document.getElementById('qr-scan-result');
+    const genInput = document.getElementById('qr-gen-input');
+    const genBtn = document.getElementById('btn-qr-generate');
+    const clearBtn = document.getElementById('btn-qr-clear');
+    const preview = document.getElementById('qr-gen-preview');
+    const canvas = document.getElementById('qr-gen-canvas');
+    const downloadBtn = document.getElementById('btn-qr-download');
+    if (!scanBtn || !scanResult || !genInput || !canvas) return;
+    if (scanBtn.dataset.bound === '1') return;
+    scanBtn.dataset.bound = '1';
+
+    let lastScanText = '';
+
+    function setScanResult(text) {
+        lastScanText = text || '';
+        scanResult.textContent = '';
+        if (lastScanText) {
+            scanResult.textContent = lastScanText;
+            return;
+        }
+        const hint = document.createElement('span');
+        hint.style.color = '#cbd5e1';
+        hint.setAttribute('data-copy-skip', '1');
+        hint.textContent = meowI18n.t('tool_qr_result_hint');
+        scanResult.appendChild(hint);
+    }
+
+    async function scanPageQR() {
+        if (scanBtn.classList.contains('scanning')) return;
+        scanBtn.classList.add('scanning');
+        showToast(meowI18n.t('tool_qr_scanning'));
+
+        try {
+            const dataUrl = await captureVisibleTabForQR();
+            const qrResult = await decodeQRFromDataUrl(dataUrl);
+            if (qrResult && qrResult.data) {
+                setScanResult(qrResult.data);
+                showToast(meowI18n.t('tool_qr_scan_found'));
+                return;
+            }
+
+            // 自动识别不到二维码：让用户在网页上拖动框选二维码区域再识别一次
+            showToast(meowI18n.t('tool_qr_scan_not_found'));
+            let rect;
+            try {
+                rect = await promptQRRegionSelection(meowI18n.t('tool_qr_select_hint'));
+            } catch (selectErr) {
+                console.warn('[QR] 框选二维码失败:', selectErr);
+                showToast(meowI18n.t('tool_qr_scan_unavailable'));
+                return;
+            }
+            if (!rect) {
+                showToast(meowI18n.t('tool_qr_scan_cancelled'));
+                return;
+            }
+
+            showToast(meowI18n.t('tool_qr_scanning'));
+            // 框选结束时遮罩已移除，重新截图后只裁剪框选区域解码
+            const regionDataUrl = await captureVisibleTabForQR();
+            const regionResult = await decodeQRFromDataUrl(regionDataUrl, rect);
+            if (regionResult && regionResult.data) {
+                setScanResult(regionResult.data);
+                showToast(meowI18n.t('tool_qr_scan_found'));
+            } else {
+                showToast(meowI18n.t('tool_qr_scan_region_not_found'));
+            }
+        } catch (err) {
+            console.warn('[QR] 扫描二维码失败:', err);
+            showToast(meowI18n.t('tool_qr_scan_failed'));
+        } finally {
+            scanBtn.classList.remove('scanning');
+        }
+    }
+
+    scanBtn.addEventListener('click', scanPageQR);
+
+    function generate() {
+        const text = genInput.value;
+        if (!text) {
+            showToast(meowI18n.t('tool_qr_gen_empty'));
+            genInput.focus();
+            return;
+        }
+        try {
+            renderQRCodeToCanvas(canvas, text, { size: 320 });
+            if (preview) preview.classList.remove('hidden');
+        } catch (err) {
+            console.warn('[QR] 生成二维码失败:', err);
+            if (preview) preview.classList.add('hidden');
+            const msg = String((err && err.message) || err || '');
+            const tooLong = /overflow|too long|code length/i.test(msg);
+            showToast(meowI18n.t(tooLong ? 'tool_qr_gen_too_long' : 'tool_qr_gen_failed'));
+        }
+    }
+
+    if (genBtn) genBtn.addEventListener('click', generate);
+    genInput.addEventListener('keydown', function(e) {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            generate();
+        }
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+            genInput.value = '';
+            if (preview) preview.classList.add('hidden');
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+            genInput.focus();
+        });
+    }
+
+    if (downloadBtn) {
+        downloadBtn.addEventListener('click', function() {
+            if (!preview || preview.classList.contains('hidden')) return;
+            const link = document.createElement('a');
+            link.href = canvas.toDataURL('image/png');
+            link.download = 'qrcode.png';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+    }
+
+    // 语言切换后空的识别结果占位文案按新语言重绘
+    chrome.storage.onChanged.addListener(function(changes, area) {
+        if (area === 'sync' && changes.meow_locale && !lastScanText) setScanResult('');
+    });
+
+    setScanResult('');
 }

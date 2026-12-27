@@ -211,6 +211,7 @@ const faSaveBtn = document.getElementById('fa-save-btn');
 const faDeleteBtn = document.getElementById('fa-delete-btn');
 const faImportBtn = document.getElementById('fa-import-btn');
 const faExportBtn = document.getElementById('fa-export-btn');
+const faSortBtn = document.getElementById('fa-sort-btn');
 const toastEl = document.getElementById('toast');
 
 // AI Provider 元素
@@ -332,6 +333,8 @@ let my2faAccounts = [];
 let editing2faId = null;
 let faRefreshIntervals = {};
 let faAutoFetch = false;
+// 2FA 列表显示顺序：'asc' = 顺序（沿用数据原顺序），'desc' = 倒序
+let faSortDir = 'asc';
 let faComputeMode = 'local';
 
 // AI Provider 数据

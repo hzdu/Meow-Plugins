@@ -400,3 +400,44 @@
 #view-tools {
     position: relative;
 }
+
+/* === 二维码工具 === */
+/* 扫描网页二维码：识别/框选期间按钮禁用并旋转图标，避免重复触发 */
+#btn-qr-scan-page.scanning {
+    pointer-events: none;
+    opacity: 0.7;
+}
+
+#btn-qr-scan-page.scanning .mi {
+    animation: fa-spin 0.9s linear infinite;
+}
+
+/* 识别结果可能很长（网址等），按多行文本展示并限制高度 */
+.qr-result-box {
+    display: block;
+    white-space: pre-wrap;
+    word-break: break-all;
+    line-height: 1.5;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.qr-preview-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+.qr-gen-canvas {
+    width: 220px;
+    height: 220px;
+    max-width: 100%;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    image-rendering: pixelated;
+}

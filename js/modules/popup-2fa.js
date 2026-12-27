@@ -99,9 +99,10 @@ function setup2FACardDrag() {
         placeholderClass: 'fa-drop-placeholder',
         boundKey: 'faDragBound',
         onReorder: function (visibleIds) {
-            // DOM 顺序即保存顺序；顺序未变化时不写存储、不重渲染（避免重启取码定时器）
+            // DOM 顺序即显示顺序；倒序显示时写回前反转，保持保存顺序与显示方向一致
             const byId = new Map(my2faAccounts.map(a => [String(a.id), a]));
             const newOrder = visibleIds.map(id => byId.get(String(id))).filter(Boolean);
+            if (faSortDir === 'desc') newOrder.reverse();
             my2faAccounts.forEach(a => {
                 if (!visibleIds.includes(String(a.id))) newOrder.push(a);
             });
@@ -115,6 +116,8 @@ function setup2FACardDrag() {
 }
 
 function render2FA() {
+    updateFASortButton();
+
     Object.keys(faRefreshIntervals).forEach(id => {
         clearInterval(faRefreshIntervals[id]);
         clearTimeout(faRefreshIntervals[id + '_timeout']);
@@ -130,7 +133,8 @@ function render2FA() {
     }
     faEmpty.classList.add('hidden');
 
-    my2faAccounts.forEach((account) => {
+    const displayAccounts = faSortDir === 'desc' ? my2faAccounts.slice().reverse() : my2faAccounts;
+    displayAccounts.forEach((account) => {
         const card = document.createElement('div');
         card.className = 'fa-card';
         card.dataset.id = account.id;
@@ -210,6 +214,24 @@ function render2FA() {
     setup2FACardDrag();
 }
 
+// === 列表排序（顺序 / 倒序）===
+// 只改变显示顺序，不改写 my2faAccounts 的保存顺序；拖拽排序写回时会按当前方向换算
+function updateFASortButton() {
+    if (!faSortBtn) return;
+    const isDesc = faSortDir === 'desc';
+    faSortBtn.classList.toggle('sort-desc', isDesc);
+    const titleKey = isDesc ? '2fa_sort_desc' : '2fa_sort_asc';
+    faSortBtn.title = meowI18n.t(titleKey);
+    faSortBtn.setAttribute('data-i18n-title', titleKey);
+}
+
+function toggleFASortDir() {
+    faSortDir = faSortDir === 'desc' ? 'asc' : 'desc';
+    chrome.storage.local.set({ 'meow_2fa_sort_dir': faSortDir });
+    render2FA();
+    showToast(meowI18n.t(faSortDir === 'desc' ? '2fa_sort_to_desc' : '2fa_sort_to_asc'));
+}
+
 function start2FATimer(account, autoFetch) {
     if (faRefreshIntervals[account.id]) {
         clearInterval(faRefreshIntervals[account.id]);
@@ -256,6 +278,19 @@ function scheduleLocalRefresh(account) {
     }, Math.max(1000, nextBoundary - Date.now()));
 }
 
+// 自动获取关闭时，手动点击「点击获取」或刷新按钮取码后也要补上周期刷新，
+// 否则倒计时走完就没有下一个验证码了
+function ensure2FARefresh(account) {
+    if (faRefreshIntervals[account.id]) return;
+    if (faComputeMode === 'local') {
+        scheduleLocalRefresh(account);
+    } else {
+        faRefreshIntervals[account.id] = setInterval(() => {
+            fetchSingle2FACode(account);
+        }, FA_STEP_SECONDS * 1000);
+    }
+}
+
 function updateTimerProgress(id, elapsed) {
     const progressEl = document.getElementById(`timer-progress-${id}`);
     if (!progressEl) return;
@@ -287,6 +322,9 @@ async function fetchSingle2FACode(account) {
         // 显示倒计时圆环
         const timerEl = document.querySelector(`.fa-card[data-id="${account.id}"] .fa-timer`);
         if (timerEl) timerEl.style.display = '';
+
+        // 手动取码后确保后续周期刷新已启动
+        ensure2FARefresh(account);
 
         // 获取验证码成功后启动倒计时动画（如果尚未启动）
         if (!faRefreshIntervals[account.id + '_timeout']) {

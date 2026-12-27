@@ -564,6 +564,34 @@
                         </div>
                     </div>
                 </div>
+                <div class="tool-card collapsed" data-tool-id="tool-qr">
+                    <h3><span class="mi fa-solid fa-qrcode" style="font-size: 16px; color: #0ea5e9;"></span> <span data-i18n="tool_qr_title">二维码</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                    <div class="tool-body">
+                        <div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px dashed #e2e8f0;">
+                            <label class="sub-label" data-i18n="tool_qr_scan_label">扫描网页二维码</label>
+                            <button id="btn-qr-scan-page" class="filter-btn" style="width:100%;background:#e0e7ff;color:#4f46e5;border-color:#c7d2fe;font-weight:500;margin-bottom:8px;">
+                                <span class="mi fa-solid fa-qrcode" style="font-size:14px;vertical-align:middle;"></span> <span data-i18n="tool_qr_scan_btn">扫描当前网页二维码</span>
+                            </button>
+                            <label class="sub-label" data-i18n="tool_qr_result_label">识别结果</label>
+                            <div class="srv-input-wrap">
+                                <div id="qr-scan-result" class="result-box qr-result-box" style="margin-top:0;"><span style="color:#cbd5e1;" data-copy-skip="1" data-i18n="tool_qr_result_hint">扫描或识别到的内容显示于此</span></div>
+                                <button type="button" class="tool-icopy-btn" data-copy-target="qr-scan-result" title="复制" data-i18n-title="action_copy"><span class="mi fa-regular fa-copy" style="font-size:14px;"></span></button>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="sub-label" data-i18n="tool_qr_gen_label">生成二维码</label>
+                            <textarea id="qr-gen-input" class="converter-input full-border" style="width:100%;height:72px;margin-bottom:8px;font-family:monospace;font-size:12px;line-height:1.5;resize:vertical;" placeholder="输入要生成二维码的字符串..." data-i18n-ph="tool_qr_gen_ph"></textarea>
+                            <div style="display:flex;gap:8px;">
+                                <button id="btn-qr-generate" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="tool_qr_gen_btn">生成二维码</button>
+                                <button id="btn-qr-clear" class="filter-btn" style="flex:0 0 72px;background:#f1f5f9;" data-i18n="action_clear">清空</button>
+                            </div>
+                            <div id="qr-gen-preview" class="qr-preview-wrap hidden" style="margin-top:10px;">
+                                <canvas id="qr-gen-canvas" class="qr-gen-canvas"></canvas>
+                                <button id="btn-qr-download" class="filter-btn" style="width:100%;background:#f1f5f9;margin-top:10px;" data-i18n="tool_qr_download">下载二维码</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- 编辑器视图：左侧竖向 Tab（JSON编辑器 / Markdown编辑器），由 js/modules/sp-editor.js 动态构建 -->
@@ -1207,6 +1235,9 @@
                     <div class="ctrl-btn" id="fa-scan-btn" data-i18n-title="2fa_scan_title" title="扫描当前网页二维码">
                         <i class="fa-solid fa-qrcode" style="font-size:10px;"></i>
                     </div>
+                    <div class="ctrl-btn" id="fa-sort-btn" data-i18n-title="2fa_sort_asc" title="排序：顺序（点击切换为倒序）">
+                        <i class="fa-regular fa-arrow-up-wide-short" style="font-size:10px;"></i>
+                    </div>
                     <div style="display:flex;gap:4px">
                         <div class="ctrl-btn" id="fa-export-btn" title="导出备份密钥">
                             <i class="fa-regular fa-arrow-up-from-bracket" style="font-size:10px;"></i>
@@ -1508,10 +1539,12 @@
     <script defer src="js/modules/sp-scratchpad.js"></script>
     <script defer src="js/modules/sp-readlater.js"></script>
     <script defer src="js/modules/sp-gallery.js"></script>
+    <script defer src="js/vendor/jsQR.js"></script>
+    <script defer src="js/vendor/qrcode.js"></script>
+    <script defer src="js/modules/sp-qr.js"></script>
     <script defer src="js/modules/sp-tools.js"></script>
     <script defer src="js/modules/sp-servers.js"></script>
     <script defer src="js/modules/sp-regcode.js"></script>
-    <script defer src="js/vendor/jsQR.js"></script>
     <script defer src="js/modules/sp-2fa.js"></script>
     <script defer src="js/modules/sp-ai-provider.js"></script>
     <script defer src="js/modules/sp-ai-collection.js"></script>

@@ -566,10 +566,11 @@ function closeBatchModal() {
 
 // 2FA 初始化
 (async function init2FA() {
-    const localData = await chrome.storage.local.get(['meow_2fa_accounts', 'meow_2fa_auto_fetch', 'meow_2fa_compute_mode']);
+    const localData = await chrome.storage.local.get(['meow_2fa_accounts', 'meow_2fa_auto_fetch', 'meow_2fa_compute_mode', 'meow_2fa_sort_dir']);
     my2faAccounts = localData.meow_2fa_accounts || [];
     faAutoFetch = localData.meow_2fa_auto_fetch || false;
     faComputeMode = localData.meow_2fa_compute_mode === 'cloud' ? 'cloud' : 'local';
+    faSortDir = localData.meow_2fa_sort_dir === 'desc' ? 'desc' : 'asc';
 
     const autoFetchToggle = document.getElementById('settings-2fa-auto-fetch');
     if (autoFetchToggle) {
@@ -606,6 +607,9 @@ function closeBatchModal() {
 
     if (faAddBtn) {
         faAddBtn.addEventListener('click', function() { open2FAModal(null); });
+    }
+    if (faSortBtn) {
+        faSortBtn.addEventListener('click', toggleFASortDir);
     }
     if (faImportBtn) {
         faImportBtn.addEventListener('click', import2FABackup);
@@ -694,6 +698,14 @@ function closeBatchModal() {
             my2faAccounts = changes.meow_2fa_accounts.newValue || [];
             const view2fa = document.getElementById('view-2fa');
             if (view2fa && !view2fa.classList.contains('hidden')) render2FA();
+        }
+        if (area === 'local' && changes.meow_2fa_sort_dir) {
+            const nextSortDir = changes.meow_2fa_sort_dir.newValue === 'desc' ? 'desc' : 'asc';
+            if (nextSortDir !== faSortDir) {
+                faSortDir = nextSortDir;
+                const view2fa = document.getElementById('view-2fa');
+                if (view2fa && !view2fa.classList.contains('hidden')) render2FA();
+            }
         }
     });
 })();

@@ -122,6 +122,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-height: 46px;
     padding: 8px 12px;
     background: #f0fdf4;
     border: 1px solid #bbf7d0;
@@ -136,11 +137,12 @@
 }
 
 .fa-code-value {
-    font-size: 24px;
+    font-size: 18px;
+    line-height: 1.2;
     font-weight: 700;
     color: #16a34a;
     font-family: 'Roboto Mono', monospace;
-    letter-spacing: 3px;
+    letter-spacing: 2px;
     flex: 1;
     text-align: center;
     user-select: all;
@@ -239,6 +241,18 @@
 
 @keyframes fa-spin {
     to { transform: rotate(360deg); }
+}
+
+/* 排序按钮：倒序时高亮，与默认顺序区分 */
+#fa-sort-btn.sort-desc {
+    border-color: #c7d2fe;
+    background: #eef2ff;
+    color: #6366f1;
+}
+
+#fa-sort-btn.sort-desc:hover {
+    border-color: #a5b4fc;
+    color: #4f46e5;
 }
 
 /* 扫描网页二维码：识别期间图标持续旋转，按钮不可重复点击 */
