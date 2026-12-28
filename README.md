@@ -44,8 +44,7 @@
 | Base64 编解码 | 支持文本和图片 |
 | 单位换算 | 长度、重量、字节 |
 | 数字工具 | 缩写还原、千分位、金额大写 |
-| URL / Unicode 编解码 | 快捷转换 |
-| Header 格式化 / Pip 转 Requirements / UUID 生成 | 开发者小工具 |
+| 开发工具 | URL / Unicode 编解码、Header 转 JSON、Pip 转 `requirements.txt`、UUID 生成 |
 
 ### 🧰 服务器管理
 | 功能 | 说明 |

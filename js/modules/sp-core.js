@@ -40,10 +40,6 @@ let aiDragSrcIndex = null;
 // 分类管理拖拽
 let dragSrcIndex = null;
 
-// 工具卡片拖拽
-let toolDragSrcIndex = null;
-
-// 热搜拖拽
 // 时钟
 let clockInterval = null;
 
@@ -403,7 +399,7 @@ async function _safeStorageGet(area, keys, retries = 2) {
 async function loadData() {
     // sync 与 local 互不依赖，并发读取：原来串行等两轮 storage round-trip
     const [syncData, localData] = await Promise.all([
-        _safeStorageGet('sync', ['meow_prompts', 'prompt_categories', 'meow_scratchpad_list', 'meow_read_later', 'meow_ai_tags', 'meow_hot_tab_order'])
+        _safeStorageGet('sync', ['meow_prompts', 'prompt_categories', 'meow_scratchpad_list', 'meow_read_later', 'meow_ai_tags', 'meow_hot_tab_order', 'meow_tool_order'])
             .catch((e) => { console.error("Meow: loadData() sync storage 读取最终失败，使用空数据继续。", e); return {}; }),
         _safeStorageGet('local', ['meow_gallery', 'meow_scratchpad', 'meow_scratchpad_list_local', 'meow_2fa_accounts', 'meow_2fa_auto_fetch', 'meow_2fa_compute_mode', 'meow_2fa_sort_dir', 'meow_prompts'])
             .catch((e) => { console.error("Meow: loadData() local storage 读取最终失败，使用空数据继续。", e); return {}; })
@@ -433,6 +429,7 @@ async function loadData() {
     faAutoFetch = localData.meow_2fa_auto_fetch || false;
     faComputeMode = localData.meow_2fa_compute_mode === 'cloud' ? 'cloud' : 'local';
     faSortDir = localData.meow_2fa_sort_dir === 'desc' ? 'desc' : 'asc';
+    return syncData;
 }
 
 function saveData() {
@@ -456,13 +453,8 @@ function openIpToolsAndQuery() {
         toolsBtn.click();
     }
     setTimeout(() => {
-        const ipCard = document.querySelector('#view-tools [data-tool-id="tool-ip"]');
-        if (ipCard && ipCard.classList.contains('collapsed')) {
-            ipCard.classList.remove('collapsed');
-        }
-        if (ipCard && typeof syncToolboxOverviewActive === 'function') {
-            syncToolboxOverviewActive(ipCard);
-        }
+        // 快捷键强制查询一次，跳过标签点击时的自动探测。
+        filterToolTabs('tool-ip');
         const queryBtn = document.getElementById('btn-ip-query');
         if (queryBtn) {
             queryBtn.click();
@@ -763,7 +755,7 @@ async function initSidepanel() {
     // 长时间未打开侧边栏时，Service Worker 可能已休眠，
     // chrome.storage 首次唤醒偶发超时/连接断开，loadData 内部已加重试与容错。
     // 即便 loadData 最终仍失败，也要保证 UI 基础逻辑（Tab 恢复等）不被跳过。
-    await dataReady;
+    const syncData = await dataReady;
 
     // 将后续渲染拆分为独立 try/catch 块，单点失败不阻塞后续
     try {
@@ -782,11 +774,8 @@ async function initSidepanel() {
         setupGoldPriceTool();
         setupStringTool();
         setupQRTool();
-        setupToolboxOverview();
-        setupToolCardToggle();
-        setupToolCardDrag();
+        setupToolTabs(syncData?.meow_tool_order);
         setupToolCopyButtons();
-        applySavedToolOrder();
     } catch (err) {
         console.error("Meow: tools setup failed.", err);
     }
@@ -929,7 +918,7 @@ tabBtns.forEach(btn => {
             render2FA();
         } else if (target === 'tools') {
             viewTools.classList.remove('hidden');
-            checkAndInitIpTools();
+            if (!document.getElementById('tool-ip').hidden) checkAndInitIpTools();
         } else if (target === 'editor') {
             if (typeof onEditorTabShown === 'function') onEditorTabShown();
             viewEditor.classList.remove('hidden');
@@ -1013,15 +1002,12 @@ document.addEventListener('keydown', function(e) {
         const tabs = Array.from(document.querySelectorAll('.tab-btn')), idx = tabs.findIndex(btn => btn.classList.contains('active'));
         tabs[(idx + 1) % tabs.length].click();
     }
-    // Alt+F2 切换热榜竖向Tab
+    // Alt+F2 切换当前视图的竖向标签
     if (e.altKey && (e.code === 'F2' || e.key === 'F2')) {
         e.preventDefault();
-        const hotTabsList = Array.from(document.querySelectorAll('.hot-tab'));
-        if (hotTabsList.length > 0) {
-            const activeIdx = hotTabsList.findIndex(tab => tab.classList.contains('active'));
-            const nextIdx = (activeIdx + 1) % hotTabsList.length;
-            hotTabsList[nextIdx].click();
-        }
+        const tabs = Array.from(document.querySelectorAll('.view-content:not(.hidden) :is(.hot-tab, .tool-tab):not([hidden])'));
+        const activeIdx = tabs.findIndex(tab => tab.classList.contains('active'));
+        if (tabs.length) tabs[(activeIdx + 1) % tabs.length].click();
     }
     // Alt+I 打开 IP 工具并查询
     if (e.altKey && (e.code === 'KeyI' || e.key === 'i' || e.key === 'I')) {

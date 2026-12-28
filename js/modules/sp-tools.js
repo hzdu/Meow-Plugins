@@ -107,7 +107,7 @@ const fetchFuelPrice = async (region) => {
 
 // ================== 实时金价 ==================
 function setupGoldPriceTool() {
-    const panel = document.querySelector('[data-tool-id="tool-gold"] .tool-body');
+    const panel = document.getElementById('price-gold-panel');
     if (!panel || panel.dataset.bound) return;
     panel.dataset.bound = '1';
 
@@ -167,7 +167,7 @@ function setupGoldPriceTool() {
     }
 
     refreshBtn.addEventListener('click', refresh);
-    // 收起工具、切换标签或滚出可视区后停止轮询，重新显示时复用 30 秒内的结果。
+    // 切换工具、离开工具箱或滚出可视区后停止轮询，重新显示时复用 30 秒内的结果。
     new IntersectionObserver(entries => {
         visible = entries[entries.length - 1].isIntersecting;
         scheduleRefresh();
@@ -406,7 +406,7 @@ function setupConverterLogic() {
         };
 
         // Check checking/auto-query logic
-        // autoQuery=false：只回填缓存，不在侧边栏启动时自动发起 IP 探测（卡片默认是收起的）
+        // autoQuery=false：只回填缓存，不在侧边栏启动时自动发起 IP 探测
         window.checkAndInitIpTools = function(autoQuery) {
             chrome.storage.local.get(['meow_ip_cache'], (result) => {
                 const cache = result.meow_ip_cache;
@@ -415,7 +415,7 @@ function setupConverterLogic() {
                     updateIpUi(cache.ip, cache.country, cache.city, cache.isp, cache.riskHtml, cache.riskColor);
                     showIntlSecondary(cache.ipv4, cache.ipv6, cache.ip);
                 } else if (autoQuery) {
-                    // No cache：只在用户展开 IP 卡片时自动探测
+                    // No cache：只在用户选择 IP 标签时自动探测
                     if (!btnIpQuery.textContent.includes('...')) {
                         btnIpQuery.click();
                     }
@@ -724,6 +724,12 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
     }
 
     if (btnFuelQuery && fuelResultArea) {
+        const queryLabel = btnFuelQuery.querySelector('[data-i18n]');
+        function setQueryLabel(key) {
+            queryLabel.dataset.i18n = key;
+            queryLabel.textContent = meowI18n.t(key);
+        }
+
         btnFuelQuery.onclick = async () => {
             const region = fuelRegionInput.value.trim();
             if (!region) {
@@ -734,7 +740,7 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
             // Save region to storage
             chrome.storage.local.set({ 'meow_fuel_region': region });
 
-            btnFuelQuery.textContent = meowI18n.t('msg_search_loading');
+            setQueryLabel('msg_search_loading');
 
             try {
                 const data = await fetchFuelPrice(region);
@@ -758,9 +764,9 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
                 console.error('Fuel price fetch error:', error);
                 showToast(meowI18n.t('msg_fuel_unavailable'));
                 fuelResultArea.classList.add('hidden');
+            } finally {
+                setQueryLabel('fuel_action_query');
             }
-
-            btnFuelQuery.innerHTML = '<span class="mi fa-regular fa-magnifying-glass" style="font-size: 14px; vertical-align: middle;"></span> ' + meowI18n.t('fuel_action_query');
         };
     }
 
@@ -947,32 +953,19 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
         });
     }
 
-    // Auto-update when expanding the Exchange card
-    const exchangeCardHeaders = document.querySelectorAll('.tool-card h3');
-    exchangeCardHeaders.forEach(h => {
-        if (h.textContent.includes('实时汇率') || h.querySelector('#exchange-refresh-btn')) {
-            h.addEventListener('click', () => {
-                // 展开动作由 setupToolCardToggle 的 onclick 负责，两者的监听顺序不固定；
-                // 放到下一轮事件循环再判断，确保先展开、再刷新
-                setTimeout(() => {
-                    const card = h.parentElement;
-                    if (card.classList.contains('collapsed')) return;
-                    // Force fetch to update time info
-                    delete exchangeRatesCache[exchangeFromSelect.value];
-                    doExchangeConvert();
-                }, 0);
-            });
-        }
-    });
-
-    // Load cache：有新鲜缓存时先按缓存显示，启动阶段不发网络请求；
-    // 卡片默认收起，首次展开时上面的监听会强制刷新。
+    // 汇率面板显示时刷新，避免在侧边栏启动或其他工具可见时请求汇率。
     if (exchangeAmount) {
+        new IntersectionObserver(entries => {
+            if (!entries[entries.length - 1].isIntersecting) return;
+            delete exchangeRatesCache[exchangeFromSelect.value];
+            doExchangeConvert();
+        }).observe(document.getElementById('tool-exchange'));
+
         chrome.storage.local.get(['meow_exchange_cache'], (result) => {
             const cache = result.meow_exchange_cache;
             if (cache && cache.base && cache.rates) {
                 exchangeRatesCache[cache.base] = cache;
-                if (Date.now() - cache.timestamp < 600000) {
+                if (cache.base === exchangeFromSelect.value && Date.now() - cache.timestamp < 600000) {
                     doExchangeConvert();
                 }
             }
@@ -1033,203 +1026,138 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
     }
 }
 
-// ================== 工具索引 ==================
-let toolboxOverviewState = null;
-
-function getToolboxCardTitle(card) {
-    if (!card) return '';
-    const titleNode = card.querySelector('h3 [data-i18n]');
-    return (titleNode ? titleNode.textContent : card.querySelector('h3')?.textContent || '')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function syncToolboxOverviewActive(card) {
-    if (!toolboxOverviewState) return;
-    toolboxOverviewState.nav.querySelectorAll('.toolbox-quick-item').forEach(item => {
-        const active = !!card && item.dataset.toolTarget === card.dataset.toolId;
-        item.classList.toggle('is-active', active);
-        if (active) item.setAttribute('aria-current', 'true');
-        else item.removeAttribute('aria-current');
+// ================== 工具箱标签 ==================
+function selectToolTab(nav, selected) {
+    nav.querySelectorAll('[role="tab"]').forEach(tab => {
+        const active = tab === selected;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
     });
+    selected?.scrollIntoView({ block: 'nearest' });
 }
 
-function syncToolboxScrollMargin() {
-    if (!toolboxOverviewState) return;
-    const margin = Math.ceil(toolboxOverviewState.overview.getBoundingClientRect().height + 12) + 'px';
-    toolboxOverviewState.cards().forEach(card => { card.style.scrollMarginTop = margin; });
-}
-
-function updateToolboxIndexToggleText() {
-    if (!toolboxOverviewState || !toolboxOverviewState.toggleIndex) return;
-    const collapsed = toolboxOverviewState.overview.classList.contains('is-collapsed');
-    const label = toolboxOverviewState.toggleIndex.querySelector('[data-i18n]');
-    const labelKey = collapsed ? 'toolbox_expand_index' : 'toolbox_collapse_index';
-    const titleKey = collapsed ? 'toolbox_expand_index_title' : 'toolbox_collapse_index_title';
-    const fallbackLabel = collapsed ? '展开索引' : '收起索引';
-    const fallbackTitle = collapsed ? '展开工具索引' : '收起工具索引';
-    const translate = key => window.meowI18n && typeof window.meowI18n.t === 'function'
-        ? window.meowI18n.t(key)
-        : null;
-    if (label) label.textContent = translate(labelKey) || fallbackLabel;
-    toolboxOverviewState.toggleIndex.dataset.i18nTitle = titleKey;
-    toolboxOverviewState.toggleIndex.title = translate(titleKey) || fallbackTitle;
-    toolboxOverviewState.toggleIndex.setAttribute('aria-expanded', String(!collapsed));
-}
-
-function setToolboxIndexCollapsed(collapsed, persist = true) {
-    if (!toolboxOverviewState) return;
-    toolboxOverviewState.overview.classList.toggle('is-collapsed', collapsed);
-    updateToolboxIndexToggleText();
-    syncToolboxScrollMargin();
-    if (persist) chrome.storage.sync.set({ meow_toolbox_index_collapsed: !!collapsed });
-}
-
-function applyToolboxFilter() {
-    if (!toolboxOverviewState) return;
-    const term = toolboxOverviewState.search.value.trim().toLocaleLowerCase();
-    const visibleCards = [];
-
-    toolboxOverviewState.cards().forEach(card => {
-        const title = getToolboxCardTitle(card).toLocaleLowerCase();
-        const matches = !term || title.includes(term) || card.dataset.toolId.toLocaleLowerCase().includes(term);
-        card.hidden = !matches;
-        const item = toolboxOverviewState.nav.querySelector(`[data-tool-target="${card.dataset.toolId}"]`);
-        if (item) item.hidden = !matches;
-        if (matches) visibleCards.push(card);
+function bindToolTabEvents(nav) {
+    const vertical = nav.getAttribute('aria-orientation') === 'vertical';
+    const previousKey = vertical ? 'ArrowUp' : 'ArrowLeft';
+    const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
+    nav.addEventListener('click', event => {
+        const tab = event.target.closest('[role="tab"]');
+        if (!tab) return;
+        selectToolTab(nav, tab);
+        if (tab.dataset.toolId === 'tool-ip') checkAndInitIpTools(true);
     });
-
-    toolboxOverviewState.overview.classList.toggle('is-filtering', !!term);
-    toolboxOverviewState.noResults.classList.toggle('hidden', visibleCards.length > 0);
-    syncToolboxScrollMargin();
-}
-
-function renderToolboxOverview() {
-    if (!toolboxOverviewState) return;
-    const { overview, nav, count } = toolboxOverviewState;
-    const cards = toolboxOverviewState.cards();
-    count.textContent = String(cards.length);
-    nav.innerHTML = '';
-
-    cards.forEach(card => {
-        const title = getToolboxCardTitle(card) || card.dataset.toolId || 'Tool';
-        const sourceIcon = card.querySelector('h3 > .mi:not(.toggle-icon):not(.tool-drag-handle)');
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'toolbox-quick-item';
-        item.dataset.toolTarget = card.dataset.toolId || '';
-        item.title = title;
-        item.setAttribute('aria-label', title);
-
-        if (sourceIcon) {
-            const icon = sourceIcon.cloneNode(true);
-            icon.removeAttribute('id');
-            icon.setAttribute('aria-hidden', 'true');
-            item.appendChild(icon);
+    nav.addEventListener('keydown', event => {
+        const visible = Array.from(nav.querySelectorAll('[role="tab"]:not([hidden])'));
+        const index = visible.indexOf(event.target);
+        if (index < 0) return;
+        let next;
+        switch (event.key) {
+            case previousKey: next = (index + visible.length - 1) % visible.length; break;
+            case nextKey: next = (index + 1) % visible.length; break;
+            case 'Home': next = 0; break;
+            case 'End': next = visible.length - 1; break;
+            default: return;
         }
-
-        const label = document.createElement('span');
-        label.className = 'toolbox-quick-label';
-        label.textContent = title;
-        item.appendChild(label);
-        nav.appendChild(item);
+        event.preventDefault();
+        visible[next].focus();
+        visible[next].click();
     });
-
-    syncToolboxOverviewActive(cards.find(card => !card.classList.contains('collapsed')) || null);
-    updateToolboxIndexToggleText();
-    applyToolboxFilter();
 }
 
-function openToolboxCard(card) {
-    if (!card) return;
-    const cards = toolboxOverviewState ? toolboxOverviewState.cards() : document.querySelectorAll('#view-tools .tool-card');
-    cards.forEach(c => c.classList.add('collapsed'));
-    card.classList.remove('collapsed');
-    syncToolboxOverviewActive(card);
-    if (card.dataset.toolId === 'tool-ip' && typeof window.checkAndInitIpTools === 'function') {
-        window.checkAndInitIpTools(true);
-    }
-    // scroll-margin-top 为固定索引预留空间，避免目标标题被索引面板挡住。
-    requestAnimationFrame(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-}
-
-function setupToolboxOverview() {
-    const overview = document.getElementById('toolbox-overview');
-    const nav = document.getElementById('toolbox-quick-nav');
+// 搜索时保留原面板及其输入和结果。快捷键可直接指定目标。
+function filterToolTabs(targetId) {
     const search = document.getElementById('toolbox-search-input');
-    const count = document.getElementById('toolbox-count');
-    const toggleIndex = document.getElementById('toolbox-toggle-index');
-    const collapseAll = document.getElementById('toolbox-collapse-all');
-    const noResults = document.getElementById('toolbox-no-results');
-    if (!overview || !nav || !search || !count || !toggleIndex || !collapseAll || !noResults) return;
-
-    if (!toolboxOverviewState) {
-        toolboxOverviewState = {
-            overview,
-            nav,
-            search,
-            count,
-            toggleIndex,
-            noResults,
-            cards: () => Array.from(document.querySelectorAll('#view-tools .tool-card'))
-        };
-
-        search.addEventListener('input', applyToolboxFilter);
-        toggleIndex.addEventListener('click', () => {
-            setToolboxIndexCollapsed(!overview.classList.contains('is-collapsed'));
-        });
-        collapseAll.addEventListener('click', () => {
-            toolboxOverviewState.cards().forEach(card => card.classList.add('collapsed'));
-            syncToolboxOverviewActive(null);
-        });
-        nav.addEventListener('click', event => {
-            const item = event.target && typeof event.target.closest === 'function'
-                ? event.target.closest('.toolbox-quick-item')
-                : null;
-            if (!item || item.hidden) return;
-            const card = toolboxOverviewState.cards().find(c => c.dataset.toolId === item.dataset.toolTarget);
-            openToolboxCard(card);
-        });
-
-        // 语言切换后卡片标题会先更新，再重建索引中的名称。
-        chrome.storage.onChanged.addListener((changes, area) => {
-            if (area === 'sync' && changes.meow_locale) renderToolboxOverview();
-        });
-
-        chrome.storage.sync.get(['meow_toolbox_index_collapsed'], result => {
-            if (typeof result.meow_toolbox_index_collapsed === 'boolean') {
-                setToolboxIndexCollapsed(result.meow_toolbox_index_collapsed, false);
-            } else {
-                updateToolboxIndexToggleText();
+    const nav = document.getElementById('toolbox-tabs');
+    if (targetId) search.value = '';
+    const term = search.value.trim().toLocaleLowerCase();
+    const matches = Array.from(nav.querySelectorAll('.tool-tab')).filter(tab => {
+        tab.hidden = !tab.title.toLocaleLowerCase().includes(term) && !tab.dataset.toolId.includes(term);
+        // 兼容合并前的工具名（如“长度换算”和“图片 / Base64”）。
+        const modes = tab.hidden && document.getElementById(tab.dataset.toolId).querySelector('.tool-subtabs');
+        if (modes) {
+            const keyword = term.replace(tab.title.toLocaleLowerCase(), '').replace(/[\s/]/g, '');
+            const mode = Array.from(modes.children).find(item =>
+                item.dataset.legacyId?.includes(term) ||
+                (keyword && [item.textContent, item.title].some(label =>
+                    label.toLocaleLowerCase().replace(/[\s/]/g, '').includes(keyword))));
+            if (mode) {
+                tab.hidden = false;
+                selectToolTab(modes, mode);
             }
+        }
+        return !tab.hidden;
+    });
+    document.getElementById('toolbox-count').textContent = matches.length;
+    document.getElementById('toolbox-no-results').hidden = matches.length > 0;
+    nav.hidden = !matches.length;
+    const current = matches.find(tab => targetId ? tab.dataset.toolId === targetId : tab.classList.contains('active'));
+    selectToolTab(nav, current || matches[0]);
+}
+
+function setupToolTabs(savedOrder) {
+    const nav = document.getElementById('toolbox-tabs');
+    const search = document.getElementById('toolbox-search-input');
+    if (nav.childElementCount) return;
+
+    const legacyIds = new Map();
+    viewTools.querySelectorAll('.tool-subtabs').forEach(modes => {
+        bindToolTabEvents(modes);
+        const panelId = modes.closest('.tool-panel').id;
+        modes.querySelectorAll('[data-legacy-id]').forEach(mode => legacyIds.set(mode.dataset.legacyId, panelId));
+    });
+
+    // 以面板标题作为工具名和图标的唯一来源，链接和刷新按钮留在右侧。
+    const tabs = Array.from(viewTools.querySelectorAll('.tool-panel'), panel => {
+        const title = panel.querySelector('h3 [data-i18n]');
+        const icon = panel.querySelector('h3 > .mi');
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'tool-tab';
+        tab.id = panel.id + '-tab';
+        tab.dataset.toolId = panel.id;
+        tab.title = title.textContent.trim();
+        tab.dataset.i18nTitle = title.dataset.i18n;
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-controls', panel.id);
+        panel.setAttribute('aria-labelledby', tab.id);
+        icon.setAttribute('aria-hidden', 'true');
+        tab.appendChild(icon);
+        nav.appendChild(tab);
+        return tab;
+    });
+
+    // 沿用原工具顺序。新增工具跟随默认顺序中的前一个工具。
+    if (Array.isArray(savedOrder)) {
+        // 合并后的工具沿用各旧入口中排在最前面的位置。
+        const order = new Set(savedOrder.map(id => legacyIds.get(id) || id));
+        order.forEach(id => {
+            const tab = tabs.find(item => item.dataset.toolId === id);
+            if (tab) nav.appendChild(tab);
+        });
+        tabs.forEach((tab, index) => {
+            if (index && !order.has(tab.dataset.toolId)) tabs[index - 1].after(tab);
         });
     }
 
-    renderToolboxOverview();
-}
-
-// ================== 工具卡片折叠/展开 ==================
-function setupToolCardToggle() {
-    document.querySelectorAll('.tool-card h3').forEach(h => {
-        h.onclick = function(e) {
-            // MV3 CSP 禁止内联事件处理器，外链点击的拦截改在这里做：
-            // 点到 h3 里的链接（如「打开站长工具」）时不折叠/展开卡片
-            if (e.target && typeof e.target.closest === 'function' && e.target.closest('a')) return;
-            const card = h.parentElement;
-            const isCollapsed = card.classList.contains('collapsed');
-            // 先收起所有面板
-            document.querySelectorAll('.tool-card').forEach(c => c.classList.add('collapsed'));
-            // 如果点击的面板之前是收起状态，则展开它
-            if (isCollapsed) {
-                card.classList.remove('collapsed');
-                // 工具箱卡片默认收起：展开 IP 卡片且无缓存时才发起探测
-                if (card.dataset.toolId === 'tool-ip' && typeof window.checkAndInitIpTools === 'function') {
-                    window.checkAndInitIpTools(true);
-                }
-            }
-            syncToolboxOverviewActive(isCollapsed ? card : null);
-        };
+    setupCardDragSort({
+        container: nav,
+        cardSelector: '.tool-tab',
+        headerSelector: '.tool-tab',
+        placeholderClass: 'tool-tab-placeholder',
+        onReorder() {
+            const order = Array.from(nav.querySelectorAll('.tool-tab'), tab => tab.dataset.toolId);
+            chrome.storage.sync.set({ meow_tool_order: order });
+        }
     });
+
+    bindToolTabEvents(nav);
+    search.addEventListener('input', () => filterToolTabs());
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'sync' && changes.meow_locale) filterToolTabs();
+    });
+    filterToolTabs();
 }
 
 // ================== 工具箱输入框 / 结果框一键复制 ==================
@@ -1265,293 +1193,6 @@ function setupToolCopyButtons() {
         if (!text) { showToast('内容为空'); return; }
         copyToClipboard(text, btn);
     });
-}
-
-// ================== 工具卡片拖拽排序 ==================
-function applySavedToolOrder() {
-    chrome.storage.sync.get(['meow_tool_order'], (result) => {
-        const savedOrder = result.meow_tool_order;
-        if (!savedOrder || !Array.isArray(savedOrder) || savedOrder.length === 0) return;
-        const container = document.getElementById('view-tools');
-        if (!container) return;
-        const cards = container.querySelectorAll('.tool-card');
-        const cardMap = {};
-        cards.forEach(card => { cardMap[card.dataset.toolId] = card; });
-        savedOrder.forEach(id => {
-            if (cardMap[id]) {
-                container.appendChild(cardMap[id]);
-            }
-        });
-        // 旧排序中没有的新工具跟随其默认的前一张卡片，避免被挤到列表最前面。
-        cards.forEach((card, i) => {
-            if (i > 0 && !savedOrder.includes(card.dataset.toolId)) cards[i - 1].after(card);
-        });
-        renderToolboxOverview();
-    });
-}
-
-function saveToolOrder() {
-    const container = document.getElementById('view-tools');
-    if (!container) return;
-    const order = Array.from(container.querySelectorAll('.tool-card')).map(card => card.dataset.toolId);
-    chrome.storage.sync.set({ 'meow_tool_order': order });
-}
-
-function setupToolCardDrag() {
-    const container = document.getElementById('view-tools');
-    if (!container) return;
-
-    // 为每个 tool-card 的 h3 添加拖拽手柄
-    container.querySelectorAll('.tool-card h3').forEach(h3 => {
-        // 标题栏里的链接自带原生拖拽（拖动会变成拖链接而不是拖卡片），
-        // 统一关掉，让整个标题栏行为一致：按住标题即拖拽排序
-        h3.querySelectorAll('a[href]').forEach(a => a.setAttribute('draggable', 'false'));
-        if (h3.querySelector('.tool-drag-handle')) return;
-        const handle = document.createElement('span');
-        handle.className = 'mi fa-regular fa-grip-dots-vertical tool-drag-handle';
-        const toggle = h3.querySelector('.toggle-icon');
-        if (toggle) {
-            h3.insertBefore(handle, toggle);
-        } else {
-            h3.appendChild(handle);
-        }
-    });
-
-    // 统一添加拖放事件（每次重新获取当前 index）
-    // 注意：只有标题栏(h3)是拖拽手柄，卡片本体绝不设置 draggable。
-    // 否则卡片展开后，在内容区按住鼠标也会被浏览器当成拖拽，
-    // 导致输入框/文本域里无法用鼠标拖选文字。
-    function refreshIndices() {
-        container.querySelectorAll('.tool-card').forEach((c, i) => {
-            c.dataset.index = i;
-            c.removeAttribute('draggable');
-            const header = c.querySelector('h3');
-            if (header) header.setAttribute('draggable', 'true');
-        });
-    }
-
-    refreshIndices();
-
-    // 事件委托只需绑定一次（initSidepanel 可能被重复调用）
-    if (container.dataset.toolDragBound === '1') return;
-    container.dataset.toolDragBound = '1';
-
-    // 只有拖拽源是标题栏(h3)时才视为卡片排序；
-    // 内容区里选中文字、拖图片等原生拖拽一律忽略。
-    function getDragCard(e) {
-        const target = e.target;
-        if (!target || typeof target.closest !== 'function') return null;
-        const header = target.closest('.tool-card h3');
-        if (!header || !container.contains(header)) return null;
-        return header.closest('.tool-card');
-    }
-
-    // ===== 拖拽排序：占位块撑开空位，其它卡片平滑让位 =====
-    // 交互模型：拖拽期间被拖卡片脱离文档流、紧贴指针移动；它原来的位置由一个
-    // 等高的占位块顶替，占位块随指针逐格移动，实时指示"松手后落到哪"。
-    // 其它卡片则通过 FLIP 位移补间滑向新位置，形成上移/下移让开的观感。
-    let dragCard = null;      // 正在拖拽的卡片
-    let placeholder = null;   // 撑开空位的占位块
-    let srcIndex = null;      // 拖拽起点索引
-    let grabOffsetX = 0;      // 按下点相对卡片左上角的偏移
-    let grabOffsetY = 0;
-
-    // 让跟随卡片贴在指针位置
-    function followPointer(x, y) {
-        if (!dragCard) return;
-        dragCard.style.left = (x - grabOffsetX) + 'px';
-        dragCard.style.top = (y - grabOffsetY) + 'px';
-    }
-
-    // 记录除被拖卡片外的纵向布局位置。
-    // 这里刻意用 offsetTop 而非 getBoundingClientRect：offsetTop 反映的是
-    // 布局位置，不受 transform 影响，因此让位动画尚未结束时再次测量
-    // 也不会把动画中的位移算进去，避免误差累积。
-    function snapshotTops() {
-        const tops = new Map();
-        container.querySelectorAll('.tool-card').forEach(card => {
-            if (card === dragCard) return;
-            tops.set(card, card.offsetTop);
-        });
-        return tops;
-    }
-
-    // FLIP：先让卡片瞬移到新布局位置并施加反向位移，再过渡回 0，形成滑入效果
-    function animateLetWay(prevTops) {
-        container.querySelectorAll('.tool-card').forEach(card => {
-            if (card === dragCard) return;
-            const before = prevTops.get(card);
-            if (before === undefined) return;
-            const dy = before - card.offsetTop;
-            if (!dy) return;
-            card.style.transition = 'none';
-            card.style.transform = 'translateY(' + dy + 'px)';
-            void card.offsetWidth; // 强制重排，确保反向位移先生效
-            card.style.transition = 'transform .18s cubic-bezier(.2, .8, .2, 1)';
-            card.style.transform = '';
-        });
-    }
-
-    // 取占位块前后真正参与排序的卡片。
-    // 必须跳过被拖卡片：它已改为 fixed，offsetTop 变成视口坐标（与其它卡片
-    // 相对容器的 offsetTop 不同基准），且视觉上不占位，不能作为落点参照。
-    function siblingCard(dir) {
-        let node = placeholder;
-        while ((node = dir > 0 ? node.nextElementSibling : node.previousElementSibling)) {
-            if (node === dragCard) continue;
-            if (node.classList && node.classList.contains('tool-card')) return node;
-        }
-        return null;
-    }
-
-    // 让占位块上移/下移一格（dir = 1 下移，-1 上移）
-    function shiftPlaceholder(dir) {
-        if (!placeholder || !placeholder.parentNode) return false;
-        const prevTops = snapshotTops();
-        if (dir > 0) {
-            const next = siblingCard(1);
-            if (!next) return false;
-            container.insertBefore(placeholder, next.nextElementSibling);
-        } else {
-            const prev = siblingCard(-1);
-            if (!prev) return false;
-            container.insertBefore(placeholder, prev);
-        }
-        animateLetWay(prevTops);
-        return true;
-    }
-
-    // 指针是否越过了相邻卡片的中线，越过才换位。
-    // 基准取"相邻卡片中线"而不是占位块中心：卡片高度差异很大（折叠 ~46px，
-    // 展开可到 200px+），以占位块中心为基准会让高卡片的落点判断严重偏后。
-    // 用 offsetTop / offsetHeight 而不是 getBoundingClientRect，是因为这两个值
-    // 反映布局位置，不受让位动画中的 transform 干扰。
-    function shiftTowardsPointer(clientY) {
-        if (!placeholder) return false;
-        const y = clientY - container.getBoundingClientRect().top;
-
-        const next = siblingCard(1);
-        if (next && y > next.offsetTop + next.offsetHeight / 2) return shiftPlaceholder(1);
-
-        const prev = siblingCard(-1);
-        if (prev && y < prev.offsetTop + prev.offsetHeight / 2) return shiftPlaceholder(-1);
-
-        return false;
-    }
-
-    // 结束拖拽：keepPosition 为 true 表示落到占位块处，false 表示回到起点（取消）
-    function finishDrag(keepPosition) {
-        if (!dragCard) return;
-        const card = dragCard;
-
-        if (placeholder) {
-            if (keepPosition) {
-                container.insertBefore(card, placeholder);
-            } else {
-                // 取消时按原索引复位：先从列表里排除自己，再把原索引处的卡片当锚点
-                const others = Array.from(container.querySelectorAll('.tool-card')).filter(c => c !== card);
-                const anchor = others[srcIndex] || null;
-                if (anchor) container.insertBefore(card, anchor);
-                else container.appendChild(card);
-            }
-            if (placeholder.parentNode) placeholder.parentNode.removeChild(placeholder);
-        }
-        placeholder = null;
-
-        card.classList.remove('dragging-follow', 'dragging', 'drag-over');
-        card.style.left = '';
-        card.style.top = '';
-        card.style.width = '';
-        card.style.height = '';
-
-        // 清理让位动画的内联样式。
-        // 必须先关过渡再清除位移：否则清除位移会按 CSS 的 all .2s 再滑一次，
-        // 表现为 drop 后卡片额外滑行一段。归位完成后再恢复默认过渡。
-        const cleanupCards = container.querySelectorAll('.tool-card');
-        cleanupCards.forEach(c => {
-            c.style.transition = 'none';
-            c.style.transform = '';
-        });
-        void container.offsetWidth;
-        cleanupCards.forEach(c => { c.style.transition = ''; });
-
-        dragCard = null;
-        toolDragSrcIndex = null;
-        refreshIndices();
-        if (keepPosition) saveToolOrder();
-        renderToolboxOverview();
-    }
-
-    // 使用事件委托避免每次重新绑定
-    container.addEventListener('dragstart', function(e) {
-        const card = getDragCard(e);
-        if (!card) return;
-
-        const rect = card.getBoundingClientRect();
-        dragCard = card;
-        srcIndex = parseInt(card.dataset.index, 10);
-        toolDragSrcIndex = srcIndex;
-        grabOffsetX = e.clientX - rect.left;
-        grabOffsetY = e.clientY - rect.top;
-
-        // 原生拖影是浏览器拍下的快照，会和我们 fixed 跟随的卡片叠成重影，
-        // 用 1×1 透明图替换掉，只保留跟随指针的那一张。
-        try {
-            const blank = document.createElement('canvas');
-            blank.width = 1;
-            blank.height = 1;
-            e.dataTransfer.setDragImage(blank, 0, 0);
-        } catch (_) {}
-
-        if (e.dataTransfer) {
-            e.dataTransfer.effectAllowed = 'move';
-            try { e.dataTransfer.setData('text/plain', card.dataset.toolId || String(srcIndex)); } catch (_) {}
-        }
-
-        // 占位块先顶住原位，再把卡片抽出文档流
-        placeholder = document.createElement('div');
-        placeholder.className = 'tool-drop-placeholder';
-        placeholder.style.height = rect.height + 'px';
-        container.insertBefore(placeholder, card);
-
-        card.style.width = rect.width + 'px';
-        card.style.height = rect.height + 'px';
-        card.style.left = rect.left + 'px';
-        card.style.top = rect.top + 'px';
-        card.classList.add('dragging-follow');
-        card.classList.remove('dragging');
-    });
-
-    container.addEventListener('dragover', function(e) {
-        if (!dragCard || !placeholder) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-        followPointer(e.clientX, e.clientY);
-
-        // 每次 dragover 最多追 4 格：快速拖动时指针一帧能跨过好几张卡片，
-        // 只移动一格会明显滞后。上限 4 次是为了避免长列表下逐帧重排过多。
-        for (let i = 0; i < 4; i++) {
-            if (!shiftTowardsPointer(e.clientY)) break;
-        }
-    });
-
-    container.addEventListener('drop', function(e) {
-        if (!dragCard) return;
-        e.preventDefault();
-        e.stopPropagation();
-        finishDrag(true);
-    });
-
-    container.addEventListener('dragend', function() {
-        // drop 分支已处理过则 dragCard 已置空；这里兜底「拖到区域外松手」的取消
-        if (dragCard) finishDrag(false);
-    });
-
-    // 指针移出工具箱时容器收不到 dragover，卡片会滞留在原处；
-    // 用 document 捕获阶段保持跟随（不调用 preventDefault，不影响原生放置判定）
-    document.addEventListener('dragover', function(e) {
-        if (dragCard) followPointer(e.clientX, e.clientY);
-    }, true);
 }
 
 // ================== 字符串工具（长度 / 主域名 / 大小写） ==================

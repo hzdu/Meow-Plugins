@@ -254,8 +254,11 @@
 }
 
 .fb-tz-head .toggle-icon {
-    margin-left: auto;
     font-size: 12px;
+    margin-left: auto;
+    color: #94a3b8;
+    transition: transform 0.3s ease;
+    transform: rotate(180deg);
 }
 
 .fb-tz-card.collapsed .toggle-icon {

@@ -43,8 +43,7 @@ A feature-rich Chrome extension integrating calendar & to-dos, financial bookkee
 | Base64 Encode/Decode | Supports text and images |
 | Unit Conversion | Length, weight, bytes |
 | Number Tools | Abbreviation restore, thousands separator, amount in words |
-| URL / Unicode Encode/Decode | Quick conversion |
-| Header Formatter / Pip to Requirements / UUID Generator | Developer utilities |
+| Developer Tools | Encode and decode URLs and Unicode, convert headers to JSON and pip commands to `requirements.txt`, and generate UUIDs |
 
 ### 🧰 Server Management
 | Feature | Description |

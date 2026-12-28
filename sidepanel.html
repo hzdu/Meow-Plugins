@@ -253,39 +253,25 @@
             </div>
 
             <div id="view-tools" class="view-content">
-                <section class="toolbox-overview" id="toolbox-overview" aria-label="工具索引">
-                    <div class="toolbox-overview-head">
-                        <div class="toolbox-overview-title">
-                            <span class="mi fa-regular fa-grid-2" aria-hidden="true"></span>
-                            <strong data-i18n="toolbox_index_title">工具索引</strong>
-                            <span class="toolbox-count" id="toolbox-count">0</span>
-                        </div>
-                        <div class="toolbox-overview-actions">
-                            <button type="button" class="toolbox-collapse-btn" id="toolbox-toggle-index" data-i18n-title="toolbox_collapse_index_title" title="收起索引" aria-expanded="true">
-                                <span data-i18n="toolbox_collapse_index">收起索引</span>
-                            </button>
-                            <button type="button" class="toolbox-collapse-btn toolbox-collapse-all-btn" id="toolbox-collapse-all" data-i18n-title="toolbox_collapse_all_title" title="收起全部工具" aria-label="收起全部工具">
-                                <span class="mi fa-regular fa-chevrons-up" aria-hidden="true"></span>
-                            </button>
-                        </div>
-                    </div>
-                    <label class="toolbox-search" for="toolbox-search-input">
-                        <span class="mi fa-regular fa-magnifying-glass" aria-hidden="true"></span>
-                        <input id="toolbox-search-input" type="search" autocomplete="off" data-i18n-ph="toolbox_search_ph" placeholder="搜索工具名称...">
-                    </label>
-                    <div class="toolbox-quick-nav" id="toolbox-quick-nav" role="navigation" aria-label="工具列表"></div>
-                    <div class="toolbox-no-results hidden" id="toolbox-no-results" data-i18n="toolbox_no_results">没有匹配的工具</div>
-                </section>
-                <div class="tool-card collapsed" data-tool-id="tool-ip">
-                    <h3><span class="mi fa-regular fa-globe" style="font-size: 16px; color: #4f46e5;"></span> <span data-i18n="tool_ip_title">IP 信息</span> <a href="https://tool.chinaz.com" target="_blank" rel="noopener noreferrer" title="打开站长工具" class="tool-external-link" style="color:#6366f1;"><span class="mi fa-solid fa-link" style="font-size: 10px; vertical-align: middle;"></span></a> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                <div class="search-wrapper toolbox-search">
+                    <span id="toolbox-index-title" data-i18n="toolbox_index_title" hidden>工具索引</span>
+                    <span class="mi search-icon-overlay fa-regular fa-magnifying-glass" aria-hidden="true"></span>
+                    <input class="search-input" id="toolbox-search-input" type="search" autocomplete="off" aria-labelledby="toolbox-index-title" data-i18n-ph="toolbox_search_ph" placeholder="搜索工具名称...">
+                    <span id="toolbox-count" aria-live="polite"></span>
+                </div>
+                <div class="tool-tabs" id="toolbox-tabs" role="tablist" aria-orientation="vertical" aria-labelledby="toolbox-index-title"></div>
+                <div class="toolbox-no-results" id="toolbox-no-results" role="status" data-i18n="toolbox_no_results" hidden>没有匹配的工具</div>
+
+                <div class="tool-panel" role="tabpanel" hidden id="tool-ip">
+                    <h3><span class="mi fa-regular fa-globe" style="font-size: 16px; color: #4f46e5;"></span> <span data-i18n="tool_ip_title">IP 信息</span> <a href="https://tool.chinaz.com" target="_blank" rel="noopener noreferrer" title="打开站长工具" class="tool-external-link" style="color:#6366f1;"><span class="mi fa-solid fa-link" style="font-size: 10px; vertical-align: middle;"></span></a></h3>
                     <div class="tool-body">
-                        <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+                        <div class="tool-ip-field" style="margin-bottom:8px;">
                             <label class="sub-label" data-i18n="tool_ipinfo_key" style="flex-shrink:0;margin-bottom:0;">IPINFO密钥</label>
                             <input type="password" id="ipinfo-key-input" class="converter-input full-border" style="flex:1;min-width:0;" placeholder="免费版可留空">
                             <button id="btn-ipinfo-key-save" class="filter-btn" style="flex-shrink:0;background:#e0e7ff; color:#4f46e5; border-color:#c7d2fe; font-weight:500; white-space:nowrap;"><span class="mi fa-regular fa-floppy-disk" style="font-size:14px; vertical-align:middle;"></span> <span data-i18n="action_save">保存</span></button>
                         </div>
                         <div style="margin-bottom:8px;">
-                            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+                            <div class="tool-ip-field" style="margin-bottom:6px;">
                                 <label class="sub-label" data-i18n="tool_domain_label" style="flex-shrink:0;margin-bottom:0;">IP/域名查询</label>
                                 <input type="text" id="domain-input" class="converter-input full-border" style="flex:1;min-width:0;" placeholder="IP 或域名，如 1.2.3.4 / example.com">
                                 <button id="btn-domain-query" class="filter-btn" style="flex-shrink:0;background:#e0e7ff; color:#4f46e5; border-color:#c7d2fe; font-weight:500; white-space:nowrap;"><span class="mi fa-regular fa-magnifying-glass" style="font-size:14px; vertical-align:middle;"></span> <span data-i18n="action_query">查询</span></button>
@@ -316,9 +302,15 @@
                         </div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-fuel">
-                    <h3><span class="mi fa-regular fa-gas-pump" style="font-size: 16px; color: #f59e0b;"></span> <span data-i18n="tool_fuel_title">实时油价</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
+                <div class="tool-panel" role="tabpanel" hidden id="tool-prices">
+                    <h3><span class="mi fa-regular fa-chart-line" style="font-size: 16px; color: #ca8a04;"></span> <span id="prices-title" data-i18n="tool_prices_title">实时行情</span></h3>
+                    <div class="tool-subtabs" id="prices-tabs" role="tablist" aria-labelledby="prices-title">
+                        <button type="button" id="price-fuel-tab" role="tab" aria-controls="price-fuel-panel" aria-selected="true"
+                                tabindex="0" data-legacy-id="tool-fuel" title="实时油价" data-i18n-title="tool_fuel_title" data-i18n="tool_price_fuel">油价</button>
+                        <button type="button" id="price-gold-tab" role="tab" aria-controls="price-gold-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-gold" title="实时金价" data-i18n-title="tool_gold_title" data-i18n="tool_price_gold">金价</button>
+                    </div>
+                    <div class="tool-body" id="price-fuel-panel" role="tabpanel" aria-labelledby="price-fuel-tab">
                         <div style="display: flex; gap: 8px; margin-bottom: 8px; align-items: center;">
                             <span class="mi fa-regular fa-location-dot" style="font-size: 18px; color: #f59e0b; flex-shrink: 0;"></span>
                             <input type="text" id="fuel-region-input" class="converter-input full-border" style="flex: 1;" placeholder="输入地区，如：韶关曲江" value="韶关曲江" data-i18n-ph="fuel_ph_region">
@@ -330,10 +322,7 @@
                             <div class="fuel-updated"><span class="mi fa-regular fa-clock-rotate-left" style="font-size: 12px;"></span> <span id="fuel-updated-time">--</span></div>
                         </div>
                     </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-gold">
-                    <h3><span class="mi fa-regular fa-coins" style="font-size: 16px; color: #ca8a04;"></span> <span data-i18n="tool_gold_title">实时金价</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body gold-quote">
+                    <div class="tool-body gold-quote" id="price-gold-panel" role="tabpanel" aria-labelledby="price-gold-tab" hidden>
                         <div class="gold-heading">
                             <span data-i18n="gold_spot">国际现货黄金</span>
                             <button type="button" id="gold-refresh-btn" class="filter-btn">
@@ -358,8 +347,8 @@
                         <div id="gold-status" role="status"></div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-exchange">
-                    <h3><span class="mi fa-regular fa-money-bill-transfer" style="font-size: 16px; color: #0891b2;"></span> <span data-i18n="tool_exchange_title">实时汇率</span> <span class="mi fa-solid fa-arrow-rotate-right" id="exchange-refresh-btn" data-i18n-title="exchange_refresh" title="刷新汇率" style="font-size: 8px; cursor: pointer; color: #0891b2; transition: all 0.3s;"></span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-exchange">
+                    <h3><span class="mi fa-regular fa-money-bill-transfer" style="font-size: 16px; color: #0891b2;"></span> <span data-i18n="tool_exchange_title">实时汇率</span> <span class="mi fa-solid fa-arrow-rotate-right" id="exchange-refresh-btn" data-i18n-title="exchange_refresh" title="刷新汇率" style="font-size: 13px; cursor: pointer; color: #0891b2; transition: transform 0.3s;"></span></h3>
                     <div class="tool-body">
                         <div class="exchange-input-row">
                             <input type="number" id="exchange-amount" class="converter-input full-border" style="flex: 1;" value="1" min="0" placeholder="金额" data-i18n-ph="exchange_ph_amount">
@@ -407,22 +396,92 @@
                     </div>
                 </div>
 
-                <div class="tool-card collapsed" data-tool-id="tool-b64-text">
-                    <h3><span class="mi fa-regular fa-font" style="font-size: 16px; color: #64748b;"></span> <span data-i18n="tool_txt_title">Base64 文本</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                        <textarea id="b64-text-input" class="converter-input full-border" style="width:100%;height:250px;margin-bottom:8px;"></textarea><div style="display:flex;gap:8px;margin-bottom:8px;"><button id="btn-text-b64-encode" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_encode">编码</button><button id="btn-text-b64-decode" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_decode">解码</button><button id="btn-text-b64-clear" class="filter-btn" style="flex:0 0 60px;background:#f1f5f9;" data-i18n="action_clear">清空</button></div><textarea id="b64-text-output" class="converter-input full-border" style="width:100%;height:250px;background:#f8fafc;" readonly></textarea><button id="btn-text-b64-copy" class="filter-btn" style="width:100%;background:#f1f5f9;margin-top:4px;" data-i18n="msg_copied">复制结果</button>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-base64">
+                    <h3><span class="mi fa-regular fa-file-code" style="font-size: 16px; color: #0ea5e9;"></span> <span id="base64-title" data-i18n="tool_base64_title">Base64</span></h3>
+                    <div class="tool-subtabs" id="base64-tabs" role="tablist" aria-labelledby="base64-title">
+                        <button type="button" id="b64-text-tab" role="tab" aria-controls="b64-text-panel" aria-selected="true"
+                                tabindex="0" data-legacy-id="tool-b64-text" data-i18n="tool_base64_text">文本</button>
+                        <button type="button" id="b64-img-tab" role="tab" aria-controls="b64-img-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-img" data-i18n="tool_base64_image">图片</button>
+                    </div>
+                    <div class="tool-body" id="b64-text-panel" role="tabpanel" aria-labelledby="b64-text-tab">
+                        <textarea id="b64-text-input" class="converter-input full-border" aria-labelledby="b64-text-tab"></textarea>
+                        <div class="base64-actions">
+                            <button id="btn-text-b64-encode" class="filter-btn" data-i18n="action_encode">编码</button>
+                            <button id="btn-text-b64-decode" class="filter-btn" data-i18n="action_decode">解码</button>
+                            <button id="btn-text-b64-clear" class="filter-btn" data-i18n="action_clear">清空</button>
+                        </div>
+                        <textarea id="b64-text-output" class="converter-input full-border" placeholder="结果显示于此" data-i18n-ph="tool_str_hint" readonly></textarea>
+                        <button id="btn-text-b64-copy" class="filter-btn" data-i18n="action_copy">复制</button>
+                    </div>
+                    <div class="tool-body" id="b64-img-panel" role="tabpanel" aria-labelledby="b64-img-tab" hidden>
+                        <label class="sub-label" for="img-base64-output" data-i18n="tool_img_to_b64">图片转 Base64</label>
+                        <button type="button" id="img-b64-drop-zone" class="tool-drop-zone">
+                            <span class="mi fa-regular fa-image" aria-hidden="true"></span>
+                            <span data-i18n="tool_base64_drop">点击或拖入图片</span>
+                        </button>
+                        <input type="file" id="img-file-input" hidden accept="image/*">
+                        <textarea id="img-base64-output" class="converter-input full-border" readonly></textarea>
+                        <div class="base64-actions">
+                            <button id="btn-img-copy" class="filter-btn" data-i18n="action_copy">复制</button>
+                            <button id="btn-img-clear" class="filter-btn" data-i18n="action_clear">清空</button>
+                        </div>
+                        <label class="sub-label" for="base64-img-input" data-i18n="tool_b64_to_img">Base64 转图片</label>
+                        <textarea id="base64-img-input" class="converter-input full-border"></textarea>
+                        <div class="base64-actions">
+                            <button id="btn-base64-preview" class="filter-btn" data-i18n="action_preview">预览</button>
+                            <button id="btn-base64-download" class="filter-btn" data-i18n="action_download">下载</button>
+                            <button id="btn-base64-clear" class="filter-btn" data-i18n="action_clear">清空</button>
+                        </div>
+                        <div id="base64-preview-area" style="text-align:center;">
+                            <img id="base64-preview-img" style="max-width:100%;max-height:200px;display:none;border:1px solid #e2e8f0;">
+                        </div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-img">
-                    <h3><span class="mi fa-regular fa-image" style="font-size: 16px; color: #0ea5e9;"></span> <span data-i18n="tool_img_title">图片 / Base64</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                        <div style="margin-bottom:15px;border-bottom:1px dashed #e2e8f0;padding-bottom:15px;"><label class="sub-label" data-i18n="tool_img_to_b64">图片转 Base64</label><div id="img-b64-drop-zone" class="tool-drop-zone"><span class="mi fa-regular fa-image"></span> 点击/拖拽图片<input type="file" id="img-file-input" style="display:none;" accept="image/*"></div><textarea id="img-base64-output" class="converter-input full-border" style="width:100%;height:100px;margin-bottom:8px;" readonly></textarea><div style="display:flex;gap:8px;"><button id="btn-img-copy" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_copy">复制</button><button id="btn-img-clear" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_clear">清空</button></div></div>
-                        <div><label class="sub-label" data-i18n="tool_b64_to_img">Base64 转图片</label><textarea id="base64-img-input" class="converter-input full-border" style="width:100%;height:100px;margin-bottom:8px;"></textarea><div style="display:flex;gap:8px;margin-bottom:8px;"><button id="btn-base64-preview" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_preview">预览</button><button id="btn-base64-download" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_download">下载</button><button id="btn-base64-clear" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_clear">清空</button></div><div id="base64-preview-area" style="text-align:center;"><img id="base64-preview-img" style="max-width:100%;max-height:200px;display:none;border:1px solid #e2e8f0;"></div></div>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-units">
+                    <h3><span class="mi fa-regular fa-ruler" style="font-size: 16px; color: #6366f1;"></span> <span id="units-title" data-i18n="tool_units_title">单位换算</span></h3>
+                    <div class="tool-subtabs" id="units-tabs" role="tablist" aria-labelledby="units-title">
+                        <button type="button" id="unit-weight-tab" role="tab" aria-controls="unit-weight-panel" aria-selected="true"
+                                tabindex="0" data-legacy-id="tool-weight" title="重量换算" data-i18n-title="tool_wt_title" data-i18n="tool_unit_weight">重量</button>
+                        <button type="button" id="unit-length-tab" role="tab" aria-controls="unit-length-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-length" title="长度换算" data-i18n-title="tool_len_title" data-i18n="tool_unit_length">长度</button>
+                        <button type="button" id="unit-byte-tab" role="tab" aria-controls="unit-byte-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-byte" title="字节转换" data-i18n-title="tool_byte_title" data-i18n="tool_unit_byte">字节</button>
                     </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-length">
-                    <h3><span class="mi fa-regular fa-ruler" style="font-size: 16px; color: #6366f1;"></span> <span data-i18n="tool_len_title">长度换算</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
+                    <div class="tool-body" id="unit-weight-panel" role="tabpanel" aria-labelledby="unit-weight-tab">
+                        <div class="converter-row">
+                            <div class="converter-group">
+                                <input type="number" id="wt-input-1" class="converter-input">
+                                <select id="wt-select-1" class="converter-select">
+                                    <option value="mg">毫克 (mg)</option>
+                                    <option value="g">克 (g)</option>
+                                    <option value="kg" selected>千克 (kg)</option>
+                                    <option value="t">吨 (t)</option>
+                                    <option value="oz">盎司 (oz)</option>
+                                    <option value="lb">磅 (lb)</option>
+                                    <option value="jin">市斤 (jin)</option>
+                                </select>
+                            </div>
+                            <div class="swap-group">
+                                <span class="mi swap-btn swap-values fa-regular fa-arrows-up-down" title="交换数值"></span>
+                                <span class="mi swap-btn swap-units fa-regular fa-right-left" title="交换单位"></span>
+                                <span class="mi swap-btn swap-both fa-regular fa-swap-arrows" title="同时交换"></span>
+                            </div>
+                            <div class="converter-group">
+                                <input type="number" id="wt-input-2" class="converter-input">
+                                <select id="wt-select-2" class="converter-select">
+                                    <option value="mg">毫克 (mg)</option>
+                                    <option value="g" selected>克 (g)</option>
+                                    <option value="kg">千克 (kg)</option>
+                                    <option value="t">吨 (t)</option>
+                                    <option value="oz">盎司 (oz)</option>
+                                    <option value="lb">磅 (lb)</option>
+                                    <option value="jin">市斤 (jin)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tool-body" id="unit-length-panel" role="tabpanel" aria-labelledby="unit-length-tab" hidden>
                         <div class="converter-row">
                             <div class="converter-group">
                                 <input type="number" id="len-input-1" class="converter-input">
@@ -457,46 +516,7 @@
                             </div>
                         </div>
                     </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-weight">
-                    <h3><span class="mi fa-regular fa-scale-balanced" style="font-size: 16px; color: #10b981;"></span> <span data-i18n="tool_wt_title">重量换算</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                        <div class="converter-row">
-                            <div class="converter-group">
-                                <input type="number" id="wt-input-1" class="converter-input">
-                                <select id="wt-select-1" class="converter-select">
-                                    <option value="mg">毫克 (mg)</option>
-                                    <option value="g">克 (g)</option>
-                                    <option value="kg" selected>千克 (kg)</option>
-                                    <option value="t">吨 (t)</option>
-                                    <option value="oz">盎司 (oz)</option>
-                                    <option value="lb">磅 (lb)</option>
-                                    <option value="jin">市斤 (jin)</option>
-                                </select>
-                            </div>
-                            <div class="swap-group">
-                                <span class="mi swap-btn swap-values fa-regular fa-arrows-up-down" title="交换数值"></span>
-                                <span class="mi swap-btn swap-units fa-regular fa-right-left" title="交换单位"></span>
-                                <span class="mi swap-btn swap-both fa-regular fa-swap-arrows" title="同时交换"></span>
-                            </div>
-                            <div class="converter-group">
-                                <input type="number" id="wt-input-2" class="converter-input">
-                                <select id="wt-select-2" class="converter-select">
-                                    <option value="mg">毫克 (mg)</option>
-                                    <option value="g" selected>克 (g)</option>
-                                    <option value="kg">千克 (kg)</option>
-                                    <option value="t">吨 (t)</option>
-                                    <option value="oz">盎司 (oz)</option>
-                                    <option value="lb">磅 (lb)</option>
-                                    <option value="jin">市斤 (jin)</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-byte">
-                    <h3><span class="mi fa-regular fa-memory" style="font-size: 16px; color: #3b82f6;"></span> <span data-i18n="tool_byte_title">字节转换</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
+                    <div class="tool-body" id="unit-byte-panel" role="tabpanel" aria-labelledby="unit-byte-tab" hidden>
                         <div class="converter-row">
                             <div class="converter-group">
                                 <input type="number" id="byte-input-1" class="converter-input">
@@ -526,8 +546,8 @@
                         </div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-num">
-                    <h3><span class="mi fa-regular fa-calculator" style="font-size: 16px; color: #f59e0b;"></span> <span data-i18n="tool_num_title">数字工具</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-num">
+                    <h3><span class="mi fa-regular fa-calculator" style="font-size: 16px; color: #f59e0b;"></span> <span data-i18n="tool_num_title">数字工具</span></h3>
                     <div class="tool-body">
                         <div style="margin-bottom: 12px;"><label class="sub-label" data-i18n="tool_num_shorthand">缩写还原 (k,w,m)</label><div class="converter-row compact"><div class="srv-input-wrap" style="flex:1;min-width:0;"><input type="text" id="num-shorthand-input" class="converter-input full-border" style="width:100%;"><button type="button" class="tool-icopy-btn" data-copy-target="num-shorthand-input" title="复制" data-i18n-title="action_copy"><span class="mi fa-regular fa-copy" style="font-size:14px;"></span></button></div><span class="mi swap-icon fa-regular fa-arrow-right-long" style="flex-shrink:0;"></span><div class="srv-input-wrap" style="flex:1;min-width:0;"><input type="text" id="num-shorthand-output" class="converter-input full-border" style="width:100%;background:#fff" readonly><button type="button" class="tool-icopy-btn" data-copy-target="num-shorthand-output" title="复制" data-i18n-title="action_copy"><span class="mi fa-regular fa-copy" style="font-size:14px;"></span></button></div></div></div>
                         <div style="margin-bottom: 12px;"><label class="sub-label" data-i18n="tool_num_format">千分位格式化</label><div class="converter-row compact"><div class="srv-input-wrap" style="flex:1;min-width:0;"><input type="text" id="num-format-input" class="converter-input full-border" style="width:100%;"><button type="button" class="tool-icopy-btn" data-copy-target="num-format-input" title="复制" data-i18n-title="action_copy"><span class="mi fa-regular fa-copy" style="font-size:14px;"></span></button></div><span class="mi swap-icon fa-regular fa-arrow-right-long" style="flex-shrink:0;"></span><div class="srv-input-wrap" style="flex:1;min-width:0;"><input type="text" id="num-format-output" class="converter-input full-border" style="width:100%;background:#fff" readonly><button type="button" class="tool-icopy-btn" data-copy-target="num-format-output" title="复制" data-i18n-title="action_copy"><span class="mi fa-regular fa-copy" style="font-size:14px;"></span></button></div></div></div>
@@ -535,46 +555,62 @@
                         <div class="srv-input-wrap"><div id="num-shorthand-spoken" class="result-box" style="font-size:13px;min-height:32px;"><span style="color:#cbd5e1;" data-copy-skip="1">口语金额</span></div><button type="button" class="tool-icopy-btn" data-copy-target="num-shorthand-spoken" title="复制" data-i18n-title="action_copy"><span class="mi fa-regular fa-copy" style="font-size:14px;"></span></button></div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-enc">
-                    <h3><span class="mi fa-regular fa-code" style="font-size: 16px; color: #8b5cf6;"></span> <span data-i18n="tool_enc_title">编码转换</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                        <div style="margin-bottom:15px;"><label class="sub-label" data-i18n="tool_enc_url">URL 编解码</label><textarea id="url-input" class="converter-input full-border" style="width:100%;height:60px;margin-bottom:6px;"></textarea><div style="display:flex;gap:8px;"><button id="btn-url-encode" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_encode">编码</button><button id="btn-url-decode" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_decode">解码</button></div></div>
-                        <div><label class="sub-label" data-i18n="tool_enc_uni">Unicode (\u)</label><textarea id="uni-input" class="converter-input full-border" style="width:100%;height:60px;margin-bottom:6px;"></textarea><div style="display:flex;gap:8px;"><button id="btn-uni-encode" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_encode">编码</button><button id="btn-uni-decode" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_decode">解码</button></div></div>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-dev">
+                    <h3><span class="mi fa-regular fa-code" style="font-size: 16px; color: #8b5cf6;"></span> <span id="dev-title" data-i18n="tool_dev_title">开发工具</span></h3>
+                    <div class="tool-subtabs" id="dev-tabs" role="tablist" aria-labelledby="dev-title">
+                        <button type="button" id="dev-enc-tab" role="tab" aria-controls="dev-enc-panel" aria-selected="true"
+                                tabindex="0" data-legacy-id="tool-enc" title="编码转换" data-i18n-title="tool_enc_title" data-i18n="tool_dev_encoding">编码</button>
+                        <button type="button" id="dev-header-tab" role="tab" aria-controls="dev-header-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-header" title="Header 格式化" data-i18n-title="tool_head_title">Header</button>
+                        <button type="button" id="dev-pip-tab" role="tab" aria-controls="dev-pip-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-pip" title="Pip 转 Reqs" data-i18n-title="tool_pip_title">Pip</button>
+                        <button type="button" id="dev-uuid-tab" role="tab" aria-controls="dev-uuid-panel" aria-selected="false"
+                                tabindex="-1" data-legacy-id="tool-uuid" title="UUID 生成" data-i18n-title="tool_uuid_title">UUID</button>
                     </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-header">
-                    <h3><span class="mi fa-regular fa-brackets-curly" style="font-size: 16px; color: #ec4899;"></span> <span data-i18n="tool_head_title">Header 格式化</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                        <textarea id="header-input" class="converter-input full-border" style="width:100%;height:100px;margin-bottom:6px;font-family:monospace;font-size:12px;" placeholder="User-Agent: ..."></textarea>
-                        <button id="btn-header-fmt" class="filter-btn" style="width:100%;background:#f1f5f9;margin-bottom:6px;" data-i18n="action_to_json">转 JSON</button>
-                        <textarea id="header-output" class="converter-input full-border" style="width:100%;height:100px;background:#f8fafc;" readonly></textarea>
+                    <div class="tool-body" id="dev-enc-panel" role="tabpanel" aria-labelledby="dev-enc-tab">
+                        <label class="sub-label" for="url-input" data-i18n="tool_enc_url">URL 编解码</label>
+                        <textarea id="url-input" class="converter-input full-border"></textarea>
+                        <div class="dev-actions">
+                            <button id="btn-url-encode" class="filter-btn" data-i18n="action_encode">编码</button>
+                            <button id="btn-url-decode" class="filter-btn" data-i18n="action_decode">解码</button>
+                        </div>
+                        <label class="sub-label" for="uni-input" data-i18n="tool_enc_uni">Unicode (\u)</label>
+                        <textarea id="uni-input" class="converter-input full-border"></textarea>
+                        <div class="dev-actions">
+                            <button id="btn-uni-encode" class="filter-btn" data-i18n="action_encode">编码</button>
+                            <button id="btn-uni-decode" class="filter-btn" data-i18n="action_decode">解码</button>
+                        </div>
                     </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-pip">
-                    <h3><span class="mi fa-regular fa-rectangle-list" style="font-size: 16px; color: #10b981;"></span> <span data-i18n="tool_pip_title">Pip 转 Reqs</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                         <div style="margin-bottom:8px;"><label class="sub-label" data-i18n="tool_pip_desc">输入 (pip install ... 或 包名列表)</label><textarea id="pip-input" class="converter-input full-border" style="width:100%;height:80px;margin-bottom:6px;font-family:monospace;font-size:12px;"></textarea></div>
-                         <button id="btn-pip-convert" class="filter-btn" style="width:100%;background:#f1f5f9;margin-bottom:8px;" data-i18n="action_convert">转换</button>
-                         <div><label class="sub-label" data-i18n="tool_pip_result">结果 (requirements.txt)</label><textarea id="pip-output" class="converter-input full-border" style="width:100%;height:100px;background:#f8fafc;font-family:monospace;font-size:12px;" readonly></textarea></div>
-                         <div style="margin-top:8px;display:flex;align-items:center;gap:12px;">
+                    <div class="tool-body" id="dev-header-panel" role="tabpanel" aria-labelledby="dev-header-tab" hidden>
+                        <textarea id="header-input" class="converter-input full-border" aria-labelledby="dev-header-tab" placeholder="User-Agent: ..."></textarea>
+                        <button id="btn-header-fmt" class="filter-btn" data-i18n="action_to_json">转 JSON</button>
+                        <textarea id="header-output" class="converter-input full-border" aria-label="JSON" readonly></textarea>
+                    </div>
+                    <div class="tool-body" id="dev-pip-panel" role="tabpanel" aria-labelledby="dev-pip-tab" hidden>
+                        <label class="sub-label" for="pip-input" data-i18n="tool_pip_desc">输入 (pip install ... 或 包名列表)</label>
+                        <textarea id="pip-input" class="converter-input full-border"></textarea>
+                        <button id="btn-pip-convert" class="filter-btn" data-i18n="action_convert">转换</button>
+                        <label class="sub-label" for="pip-output" data-i18n="tool_pip_result">结果 (requirements.txt)</label>
+                        <textarea id="pip-output" class="converter-input full-border" readonly></textarea>
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;">
                             <label style="font-size:12px;color:#475569;display:flex;align-items:center;cursor:pointer;"><input type="checkbox" id="chk-pyinstaller" style="margin-right:4px;"> pyinstaller</label>
                             <label style="font-size:12px;color:#475569;display:flex;align-items:center;cursor:pointer;"><input type="checkbox" id="chk-auto-py" style="margin-right:4px;"> auto-py-to-exe</label>
-                         </div>
-                         <div style="display:flex;gap:8px;margin-top:6px;"><button id="btn-pip-copy" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_copy">复制结果</button><button id="btn-pip-clear" class="filter-btn" style="flex:0 0 60px;background:#f1f5f9;" data-i18n="action_clear">清空</button></div>
+                        </div>
+                        <div class="dev-actions" style="margin-top:6px;">
+                            <button id="btn-pip-copy" class="filter-btn" data-i18n="action_copy">复制</button>
+                            <button id="btn-pip-clear" class="filter-btn" data-i18n="action_clear">清空</button>
+                        </div>
                     </div>
-                </div>
-                <div class="tool-card collapsed" data-tool-id="tool-uuid">
-                    <h3><span class="mi fa-regular fa-key" style="font-size: 16px; color: #f43f5e;"></span> <span data-i18n="tool_uuid_title">UUID 生成</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
-                    <div class="tool-body">
-                        <textarea id="uuid-output" class="converter-input full-border" style="width:100%;height:132px;margin-bottom:8px;font-family:monospace;font-size:12px;line-height:1.6;background:#f8fafc;resize:vertical;" readonly></textarea>
-                        <div style="display:flex;gap:8px;">
-                            <button id="btn-uuid-generate" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_generate">生成 5 个</button>
-                            <button id="btn-uuid-copy" class="filter-btn" style="flex:1;background:#f1f5f9;" data-i18n="action_copy">复制</button>
+                    <div class="tool-body" id="dev-uuid-panel" role="tabpanel" aria-labelledby="dev-uuid-tab" hidden>
+                        <textarea id="uuid-output" class="converter-input full-border" aria-labelledby="dev-uuid-tab" readonly></textarea>
+                        <div class="dev-actions">
+                            <button id="btn-uuid-generate" class="filter-btn" data-i18n="action_generate">生成 5 个</button>
+                            <button id="btn-uuid-copy" class="filter-btn" data-i18n="action_copy">复制</button>
                         </div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-string">
-                    <h3><span class="mi fa-solid fa-arrow-down-a-z" style="font-size: 16px; color: #7c3aed;"></span> <span data-i18n="tool_str_title">字符串工具</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-string">
+                    <h3><span class="mi fa-solid fa-arrow-down-a-z" style="font-size: 16px; color: #7c3aed;"></span> <span data-i18n="tool_str_title">字符串工具</span></h3>
                     <div class="tool-body">
                         <textarea id="str-tool-input" class="converter-input full-border" style="width:100%;height:72px;margin-bottom:10px;font-family:monospace;font-size:12px;line-height:1.5;resize:vertical;" placeholder="输入或粘贴任意字符串 / 网址..." data-i18n-ph="tool_str_ph"></textarea>
 
@@ -614,8 +650,8 @@
                         </div>
                     </div>
                 </div>
-                <div class="tool-card collapsed" data-tool-id="tool-qr">
-                    <h3><span class="mi fa-solid fa-qrcode" style="font-size: 16px; color: #0ea5e9;"></span> <span data-i18n="tool_qr_title">二维码</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                <div class="tool-panel" role="tabpanel" hidden id="tool-qr">
+                    <h3><span class="mi fa-solid fa-qrcode" style="font-size: 16px; color: #0ea5e9;"></span> <span data-i18n="tool_qr_title">二维码</span></h3>
                     <div class="tool-body">
                         <div style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px dashed #e2e8f0;">
                             <label class="sub-label" data-i18n="tool_qr_scan_label">扫描网页二维码</label>

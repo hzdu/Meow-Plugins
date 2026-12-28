@@ -5,7 +5,9 @@
     padding: 0;
 }
 
-.hot-sidebar {
+/* 热门榜单和工具箱共用竖向标签样式。 */
+.hot-sidebar,
+.tool-tabs {
     width: 60px;
     background: #f1f5f9;
     display: flex;
@@ -24,7 +26,8 @@
     z-index: 2;
 }
 
-.hot-tab {
+.hot-tab,
+.tool-tab {
     width: 40px;
     height: 40px;
     margin-bottom: 12px;
@@ -32,17 +35,19 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    cursor: grab;
     transition: all 0.2s;
     color: #94a3b8;
     font-weight: 600;
 }
 
-.hot-tab:hover {
+.hot-tab:hover,
+.tool-tab:hover {
     background: #e2e8f0;
 }
 
-.hot-tab.active {
+.hot-tab.active,
+.tool-tab.active {
     background: #fff;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
     color: #6366f1;
@@ -55,18 +60,16 @@
     object-fit: contain;
 }
 
-.hot-tab {
-    cursor: grab;
-}
-
-.hot-tab:active {
+.hot-tab:active,
+.tool-tab:active {
     cursor: grabbing;
 }
 
 /* 拖拽跟随层：被拖 TAB 脱离文档流，紧贴指针移动。
    用 fixed 可避免容器滚动与相邻 TAB 让位对它的影响；
    transition 置 none，否则 .hot-tab 的 all .2s 会让跟随明显滞后。 */
-.hot-tab.dragging-follow {
+.hot-tab.dragging-follow,
+.tool-tab.dragging-follow {
     position: fixed;
     z-index: 1200;
     margin: 0;
@@ -83,7 +86,8 @@
 
 /* 占位块：拖拽过程中撑出的空位，尺寸由 JS 按被拖 TAB 写入，位置即松手后的落点。
    TAB 靠 margin-bottom 拉间距，占位块要带上同样的外边距，否则列表会跳一下。 */
-.hot-tab-placeholder {
+.hot-tab-placeholder,
+.tool-tab-placeholder {
     width: 40px;
     height: 40px;
     margin-bottom: 12px;

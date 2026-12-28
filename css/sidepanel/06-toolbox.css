@@ -1,334 +1,162 @@
-/* === 工具箱样式 === */
-.toolbox-overview {
-    position: sticky;
-    top: 0;
-    z-index: 8;
-    margin: -2px -2px 10px;
-    padding: 10px;
-    background: rgba(248, 250, 252, 0.96);
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    box-shadow: 0 5px 14px rgba(15, 23, 42, 0.08);
-    backdrop-filter: blur(8px);
-}
-
-.toolbox-overview-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 22px;
-    margin-bottom: 8px;
-}
-
-.toolbox-overview-actions {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-shrink: 0;
-}
-
-.toolbox-overview-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: #334155;
-    font-size: 12px;
-}
-
-.toolbox-overview-title > .mi {
-    color: #6366f1;
-    font-size: 14px;
-}
-
-.toolbox-count {
-    min-width: 19px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: #e0e7ff;
-    color: #4f46e5;
-    font-size: 10px;
-    line-height: 16px;
-    text-align: center;
-}
-
-.toolbox-collapse-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-    padding: 3px 7px;
-    border: 1px solid #cbd5e1;
-    border-radius: 6px;
-    background: #fff;
-    color: #64748b;
-    font-size: 10px;
-    cursor: pointer;
-    transition: color .2s, border-color .2s, background-color .2s;
-}
-
-.toolbox-collapse-btn:hover {
-    border-color: #a5b4fc;
-    background: #eef2ff;
-    color: #4f46e5;
-}
-
-.toolbox-collapse-btn .mi {
-    font-size: 11px;
-}
-
-.toolbox-collapse-all-btn {
-    width: 25px;
-    height: 23px;
-    justify-content: center;
+/* === 工具箱：索引和当前工具独立滚动 === */
+#view-tools {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    margin: 0 -8px;
     padding: 0;
 }
 
-.toolbox-overview.is-collapsed {
-    padding-bottom: 8px;
-}
-
-.toolbox-overview.is-collapsed .toolbox-overview-head {
-    margin-bottom: 0;
-}
-
-.toolbox-overview.is-collapsed .toolbox-search,
-.toolbox-overview.is-collapsed .toolbox-quick-nav,
-.toolbox-overview.is-collapsed .toolbox-no-results {
-    display: none;
-}
-
 .toolbox-search {
-    position: relative;
-    display: flex;
-    align-items: center;
-    margin-bottom: 8px;
+    grid-column: 1 / -1;
+    margin: 0 8px;
+    width: auto;
 }
 
-.toolbox-search > .mi {
+.toolbox-search .search-input {
+    padding-right: 48px;
+}
+
+#toolbox-count {
     position: absolute;
-    left: 9px;
-    color: #94a3b8;
-    font-size: 13px;
+    right: 8px;
+    min-width: 20px;
+    padding: 2px 6px;
+    border-radius: 10px;
+    background: #e0e7ff;
+    color: #4f46e5;
+    font-size: 11px;
+    text-align: center;
     pointer-events: none;
 }
 
-.toolbox-search input {
-    width: 100%;
-    min-width: 0;
-    height: 29px;
-    padding: 5px 9px 5px 28px;
-    border: 1px solid #cbd5e1;
-    border-radius: 7px;
-    outline: none;
-    background: #fff;
-    color: #334155;
-    font-size: 11px;
-    transition: border-color .2s, box-shadow .2s;
+/* 标签外观和拖拽反馈与热门榜单共用，工具较多时仅滚动索引。 */
+#toolbox-tabs {
+    position: relative;
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
-.toolbox-search input:focus {
-    border-color: #818cf8;
-    box-shadow: 0 0 0 2px rgba(99, 102, 241, .12);
-}
-
-.toolbox-quick-nav {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5px;
-}
-
-.toolbox-quick-item {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-    min-height: 31px;
-    padding: 5px 7px;
-    border: 1px solid #e2e8f0;
-    border-radius: 7px;
-    background: #fff;
-    color: #475569;
-    font-size: 11px;
-    line-height: 1.2;
-    text-align: left;
-    cursor: pointer;
-    transition: border-color .2s, background-color .2s, color .2s, box-shadow .2s;
-}
-
-.toolbox-quick-item:hover,
-.toolbox-quick-item.is-active {
-    border-color: #a5b4fc;
-    background: #eef2ff;
-    color: #4338ca;
-    box-shadow: 0 2px 6px rgba(99, 102, 241, .1);
-}
-
-.toolbox-quick-item .mi {
+.tool-tab {
+    flex-direction: column;
     flex-shrink: 0;
-    font-size: 13px;
-    color: #818cf8;
+    background: transparent;
+    border: 0;
+    user-select: none;
 }
 
-.toolbox-quick-item > .toolbox-quick-label {
-    min-width: 0;
+/* 图标样式尚未加载时用工具名占位。有字形后图标占满标签，文字自动收至零高。 */
+.tool-tab > .mi {
+    flex: none;
+    line-height: 40px;
+}
+
+.tool-tab::before {
+    content: attr(title);
+    order: 1;
+    max-width: 100%;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    color: #475569;
+    font-size: 10px;
+    line-height: 12px;
+}
+
+.tool-tab[hidden],
+.tool-tabs[hidden] {
+    display: none;
+}
+
+.tool-tab:focus-visible {
+    outline: 2px solid #818cf8;
+    outline-offset: 1px;
+}
+
+.tool-tab.active {
+    position: relative;
+}
+
+.tool-tab.active::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    width: 3px;
+    height: 16px;
+    border-radius: 3px;
+    background: #6366f1;
+}
+
+.tool-tabs::-webkit-scrollbar,
+.tool-panel::-webkit-scrollbar {
+    width: 4px;
+}
+
+.tool-tabs::-webkit-scrollbar-thumb,
+.tool-panel::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 2px;
 }
 
 .toolbox-no-results {
-    padding: 9px 4px 3px;
-    color: #94a3b8;
-    font-size: 11px;
+    grid-column: 1 / -1;
+    padding: 32px 8px;
     text-align: center;
-}
-
-.toolbox-overview.is-filtering .toolbox-quick-nav {
-    max-height: 154px;
-    overflow-y: auto;
-    scrollbar-width: thin;
-}
-
-.tool-card {
-    scroll-margin-top: 320px;
-}
-
-@media (max-width: 240px) {
-    .toolbox-quick-nav {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
-.tool-card {
-    background: #fff;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    padding: 12px;
-    margin-bottom: 12px;
-    transition: all 0.2s ease;
-}
-
-.tool-card h3 {
+    color: #64748b;
     font-size: 13px;
+}
+
+.tool-panel {
+    grid-area: 2 / 2;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 12px;
+    container-type: inline-size;
+}
+
+.tool-panel h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    margin-bottom: 12px;
+    font-size: 14px;
     color: #334155;
-    margin-bottom: 10px;
+}
+
+.tool-panel .filter-btn {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.tool-panel .converter-input,
+.tool-panel .converter-select {
+    min-width: 0;
+}
+
+.tool-ip-field {
     display: flex;
     align-items: center;
     gap: 6px;
-    cursor: pointer;
-    user-select: none;
 }
 
-.toggle-icon {
-    margin-left: auto;
-    color: #94a3b8;
-    transition: transform 0.3s ease;
-    transform: rotate(180deg);
-}
+@container (max-width: 275px) {
+    .tool-ip-field {
+        flex-wrap: wrap;
+    }
 
-.tool-card.collapsed h3 {
-    margin-bottom: 0;
-}
+    .tool-ip-field .sub-label {
+        width: 100%;
+    }
 
-.tool-card.collapsed .toggle-icon {
-    transform: rotate(0deg);
-}
+    .tool-panel .exchange-grid {
+        grid-template-columns: 1fr;
+    }
 
-.tool-body {
-    display: block;
-}
-
-.tool-card.collapsed .tool-body {
-    display: none;
-}
-
-/* 工具箱拖拽排序样式 */
-.tool-card {
-    cursor: default;
-    position: relative;
-}
-
-.tool-card h3 {
-    position: relative;
-}
-
-/* 标题栏(h3)是唯一的拖拽手柄，卡片内容区不参与拖拽，
-   这样在输入框/文本域里仍可正常用鼠标拖选文字 */
-.tool-card h3[draggable="true"] {
-    cursor: grab;
-}
-
-.tool-card.dragging {
-    opacity: 0.4;
-    border-style: dashed;
-    transform: scale(0.97);
-}
-
-.tool-card.dragging h3 {
-    cursor: grabbing;
-}
-
-.tool-card.drag-over {
-    border-color: #6366f1;
-    background: #eef2ff;
-    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
-}
-
-/* 拖拽跟随层：被拖卡片脱离文档流，紧贴指针移动。
-   用 fixed 可避免容器滚动与相邻卡片让位对它的影响；
-   transition 必须置 none，否则 .tool-card 的 all .2s 会让跟随明显滞后。 */
-.tool-card.dragging-follow {
-    position: fixed;
-    z-index: 1200;
-    margin: 0;
-    pointer-events: none;
-    border-color: #c7d2fe;
-    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
-    opacity: 0.97;
-    transition: none;
-    transform: scale(1.012);
-}
-
-.tool-card.dragging-follow h3 {
-    cursor: grabbing;
-}
-
-/* 占位块：拖拽过程中撑出的空位，高度由 JS 按被拖卡片高度写入，
-   它的位置即松手后的落点。 */
-.tool-drop-placeholder {
-    margin-bottom: 12px;
-    border: 1.5px dashed #a5b4fc;
-    border-radius: 10px;
-    background: rgba(99, 102, 241, 0.06);
-    box-sizing: border-box;
-    pointer-events: none;
-}
-
-.tool-card .tool-drag-handle {
-    position: absolute;
-    right: 28px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 16px;
-    color: #94a3b8;
-    cursor: grab;
-    transition: color 0.2s, background 0.2s;
-    z-index: 1;
-    user-select: none;
-    padding: 4px;
-    border-radius: 6px;
-    line-height: 1;
-}
-
-.tool-card .tool-drag-handle:hover {
-    color: #6366f1;
-    background: #e0e7ff;
-}
-
-.tool-card .tool-drag-handle:active {
-    cursor: grabbing;
+    .exchange-rate-info {
+        flex-wrap: wrap;
+    }
 }
 
 .tool-external-link {
@@ -447,7 +275,116 @@
     user-select: text;
 }
 
-/* === 工具卡片内部拖拽区 === */
+/* === 工具内的横向标签 === */
+.tool-subtabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+    padding: 3px;
+    border-radius: 8px;
+    background: #e2e8f0;
+}
+
+.tool-subtabs button {
+    flex: 1;
+    padding: 6px 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #475569;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.tool-subtabs button:hover {
+    background: #cbd5e1;
+}
+
+.tool-subtabs button[aria-selected="true"] {
+    background: #fff;
+    color: #4f46e5;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* === Base64 和开发工具 === */
+#tool-base64 textarea,
+#tool-dev textarea {
+    display: block;
+    width: 100%;
+    height: 100px;
+    margin-bottom: 8px;
+    resize: vertical;
+}
+
+#b64-text-panel textarea {
+    height: clamp(110px, 28vh, 250px);
+}
+
+.base64-actions,
+.dev-actions {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+#tool-base64 .filter-btn,
+#tool-dev .filter-btn {
+    flex: 1;
+    min-width: 0;
+    background: #f1f5f9;
+}
+
+#tool-dev .tool-body > .filter-btn {
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+/* 两个文本框平分剩余高度，给导航、标签和操作按钮留出空间。 */
+#tool-dev textarea {
+    height: clamp(140px, 50vh - 160px, 360px);
+}
+
+@container (max-width: 200px) {
+    #dev-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    /* 窄侧栏中标签和 Pip 选项会换行。 */
+    #dev-pip-panel textarea {
+        height: clamp(120px, 50vh - 190px, 360px);
+    }
+}
+
+#dev-header-panel textarea,
+#dev-pip-panel textarea,
+#dev-uuid-panel textarea {
+    font-family: monospace;
+    font-size: 12px;
+}
+
+#dev-uuid-panel textarea {
+    height: clamp(220px, 40vh, 360px);
+    line-height: 1.6;
+}
+
+#tool-dev textarea[readonly] {
+    background: #f8fafc;
+}
+
+#btn-text-b64-copy,
+#img-b64-drop-zone {
+    width: 100%;
+}
+
+#b64-img-panel .base64-actions + .sub-label {
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px dashed #e2e8f0;
+}
+
+/* === 图片拖放区 === */
 .tool-drop-zone {
     border: 2px dashed #cbd5e1;
     border-radius: 6px;
@@ -477,7 +414,7 @@
     color: #312e81;
 }
 
-/* === IP 信息卡片样式 === */
+/* === IP 信息 === */
 .ip-result-box {
     margin-top: 10px;
     display: flex;
@@ -531,6 +468,7 @@
 }
 
 .ip-addr {
+    overflow-wrap: anywhere;
     font-size: 14px;
     font-weight: 700;
     color: #6366f1;
@@ -597,12 +535,6 @@
     overflow-y: auto;
 }
 
-/* 工具箱容器作为定位基准，让 card.offsetTop 相对它计算；
-   拖拽落点判断依赖这个基准把指针坐标换算到容器内。 */
-#view-tools {
-    position: relative;
-}
-
 /* === 二维码工具 === */
 /* 扫描网页二维码：识别/框选期间按钮禁用并旋转图标，避免重复触发 */
 #btn-qr-scan-page.scanning {
@@ -636,7 +568,8 @@
 
 .qr-gen-canvas {
     width: 220px;
-    height: 220px;
+    height: auto;
+    aspect-ratio: 1;
     max-width: 100%;
     background: #fff;
     border: 1px solid #e2e8f0;

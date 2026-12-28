@@ -207,7 +207,8 @@ function setupCardDragSort(opts) {
     // 以占位块中心为基准会让高卡片的落点判断严重偏后。
     function shiftTowardsPointer(clientY) {
         if (!placeholder) return false;
-        const y = clientY - container.getBoundingClientRect().top;
+        // offsetTop 相对滚动内容，指针坐标也要计入列表已经滚过的距离。
+        const y = clientY - container.getBoundingClientRect().top + container.scrollTop;
 
         const next = siblingCard(1);
         if (next && y > next.offsetTop + next.offsetHeight / 2) return shiftPlaceholder(1);
