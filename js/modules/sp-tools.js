@@ -1,4 +1,4 @@
-// sp-tools.js - 工具箱模块（单位换算、编码解码、IP查询、油价、汇率、UUID、Pip等）
+// sp-tools.js - 工具箱模块（单位换算、编码解码、IP查询、油价、金价、汇率、UUID、Pip等）
 // 此文件由 sidepanel.js 拆分而来
 
 // ================== 通用工具函数 ==================
@@ -104,6 +104,76 @@ const fetchFuelPrice = async (region) => {
     }
     throw lastError || new Error('fuel price fetch failed');
 };
+
+// ================== 实时金价 ==================
+function setupGoldPriceTool() {
+    const panel = document.querySelector('[data-tool-id="tool-gold"] .tool-body');
+    if (!panel || panel.dataset.bound) return;
+    panel.dataset.bound = '1';
+
+    const refreshBtn = panel.querySelector('#gold-refresh-btn');
+    const cnyPrice = panel.querySelector('#gold-cny-price');
+    const usdPrice = panel.querySelector('#gold-usd-price');
+    const updatedTime = panel.querySelector('#gold-updated-time');
+    const status = panel.querySelector('#gold-status');
+    const GRAMS_PER_TROY_OUNCE = 31.1034768;
+    const REFRESH_MS = 30000;
+    let visible = false;
+    let timer;
+    let nextRefresh = 0;
+
+    function setStatus(key) {
+        status.dataset.i18n = key;
+        status.textContent = key ? meowI18n.t(key) : '';
+    }
+
+    function scheduleRefresh() {
+        clearTimeout(timer);
+        if (!visible || document.hidden || refreshBtn.disabled) return;
+        timer = setTimeout(refresh, Math.max(0, nextRefresh - Date.now()));
+    }
+
+    async function refresh() {
+        if (refreshBtn.disabled || !visible || document.hidden) return;
+        clearTimeout(timer);
+        refreshBtn.disabled = true;
+        if (!updatedTime.dateTime) setStatus('msg_search_loading');
+        try {
+            const response = await fetch('https://api.gold-api.com/price/XAU/CNY', {
+                signal: AbortSignal.timeout(10000)
+            });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const { symbol, currency, price, exchangeRate, updatedAt } = await response.json();
+            const timestamp = Date.parse(updatedAt);
+            if (symbol !== 'XAU' || currency !== 'CNY' || !Number.isFinite(timestamp)
+                || !Number.isFinite(price) || price <= 0 || !Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+                throw new Error('Invalid gold quote');
+            }
+
+            // 同一笔报价包含每金衡盎司的人民币价格和 USD/CNY 汇率。
+            cnyPrice.textContent = (price / GRAMS_PER_TROY_OUNCE).toFixed(2);
+            usdPrice.textContent = (price / exchangeRate).toFixed(2);
+            updatedTime.dateTime = updatedAt;
+            updatedTime.textContent = new Date(timestamp).toLocaleString(meowI18n.lang, { hour12: false });
+            setStatus(Date.now() - timestamp > 4 * REFRESH_MS ? 'gold_delayed' : '');
+        } catch (error) {
+            console.warn('Gold price fetch error:', error);
+            setStatus(updatedTime.dateTime ? 'gold_cached' : 'gold_unavailable');
+        } finally {
+            refreshBtn.disabled = false;
+            nextRefresh = Date.now() + REFRESH_MS;
+            scheduleRefresh();
+        }
+    }
+
+    refreshBtn.addEventListener('click', refresh);
+    // 收起工具、切换标签或滚出可视区后停止轮询，重新显示时复用 30 秒内的结果。
+    new IntersectionObserver(entries => {
+        visible = entries[entries.length - 1].isIntersecting;
+        scheduleRefresh();
+    }).observe(panel);
+    document.addEventListener('visibilitychange', scheduleRefresh);
+}
 
 // ================== TOOLS (工具逻辑) ==================
 // IPINFO API Key：读取 + 保存
@@ -963,6 +1033,181 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
     }
 }
 
+// ================== 工具索引 ==================
+let toolboxOverviewState = null;
+
+function getToolboxCardTitle(card) {
+    if (!card) return '';
+    const titleNode = card.querySelector('h3 [data-i18n]');
+    return (titleNode ? titleNode.textContent : card.querySelector('h3')?.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function syncToolboxOverviewActive(card) {
+    if (!toolboxOverviewState) return;
+    toolboxOverviewState.nav.querySelectorAll('.toolbox-quick-item').forEach(item => {
+        const active = !!card && item.dataset.toolTarget === card.dataset.toolId;
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'true');
+        else item.removeAttribute('aria-current');
+    });
+}
+
+function syncToolboxScrollMargin() {
+    if (!toolboxOverviewState) return;
+    const margin = Math.ceil(toolboxOverviewState.overview.getBoundingClientRect().height + 12) + 'px';
+    toolboxOverviewState.cards().forEach(card => { card.style.scrollMarginTop = margin; });
+}
+
+function updateToolboxIndexToggleText() {
+    if (!toolboxOverviewState || !toolboxOverviewState.toggleIndex) return;
+    const collapsed = toolboxOverviewState.overview.classList.contains('is-collapsed');
+    const label = toolboxOverviewState.toggleIndex.querySelector('[data-i18n]');
+    const labelKey = collapsed ? 'toolbox_expand_index' : 'toolbox_collapse_index';
+    const titleKey = collapsed ? 'toolbox_expand_index_title' : 'toolbox_collapse_index_title';
+    const fallbackLabel = collapsed ? '展开索引' : '收起索引';
+    const fallbackTitle = collapsed ? '展开工具索引' : '收起工具索引';
+    const translate = key => window.meowI18n && typeof window.meowI18n.t === 'function'
+        ? window.meowI18n.t(key)
+        : null;
+    if (label) label.textContent = translate(labelKey) || fallbackLabel;
+    toolboxOverviewState.toggleIndex.dataset.i18nTitle = titleKey;
+    toolboxOverviewState.toggleIndex.title = translate(titleKey) || fallbackTitle;
+    toolboxOverviewState.toggleIndex.setAttribute('aria-expanded', String(!collapsed));
+}
+
+function setToolboxIndexCollapsed(collapsed, persist = true) {
+    if (!toolboxOverviewState) return;
+    toolboxOverviewState.overview.classList.toggle('is-collapsed', collapsed);
+    updateToolboxIndexToggleText();
+    syncToolboxScrollMargin();
+    if (persist) chrome.storage.sync.set({ meow_toolbox_index_collapsed: !!collapsed });
+}
+
+function applyToolboxFilter() {
+    if (!toolboxOverviewState) return;
+    const term = toolboxOverviewState.search.value.trim().toLocaleLowerCase();
+    const visibleCards = [];
+
+    toolboxOverviewState.cards().forEach(card => {
+        const title = getToolboxCardTitle(card).toLocaleLowerCase();
+        const matches = !term || title.includes(term) || card.dataset.toolId.toLocaleLowerCase().includes(term);
+        card.hidden = !matches;
+        const item = toolboxOverviewState.nav.querySelector(`[data-tool-target="${card.dataset.toolId}"]`);
+        if (item) item.hidden = !matches;
+        if (matches) visibleCards.push(card);
+    });
+
+    toolboxOverviewState.overview.classList.toggle('is-filtering', !!term);
+    toolboxOverviewState.noResults.classList.toggle('hidden', visibleCards.length > 0);
+    syncToolboxScrollMargin();
+}
+
+function renderToolboxOverview() {
+    if (!toolboxOverviewState) return;
+    const { overview, nav, count } = toolboxOverviewState;
+    const cards = toolboxOverviewState.cards();
+    count.textContent = String(cards.length);
+    nav.innerHTML = '';
+
+    cards.forEach(card => {
+        const title = getToolboxCardTitle(card) || card.dataset.toolId || 'Tool';
+        const sourceIcon = card.querySelector('h3 > .mi:not(.toggle-icon):not(.tool-drag-handle)');
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'toolbox-quick-item';
+        item.dataset.toolTarget = card.dataset.toolId || '';
+        item.title = title;
+        item.setAttribute('aria-label', title);
+
+        if (sourceIcon) {
+            const icon = sourceIcon.cloneNode(true);
+            icon.removeAttribute('id');
+            icon.setAttribute('aria-hidden', 'true');
+            item.appendChild(icon);
+        }
+
+        const label = document.createElement('span');
+        label.className = 'toolbox-quick-label';
+        label.textContent = title;
+        item.appendChild(label);
+        nav.appendChild(item);
+    });
+
+    syncToolboxOverviewActive(cards.find(card => !card.classList.contains('collapsed')) || null);
+    updateToolboxIndexToggleText();
+    applyToolboxFilter();
+}
+
+function openToolboxCard(card) {
+    if (!card) return;
+    const cards = toolboxOverviewState ? toolboxOverviewState.cards() : document.querySelectorAll('#view-tools .tool-card');
+    cards.forEach(c => c.classList.add('collapsed'));
+    card.classList.remove('collapsed');
+    syncToolboxOverviewActive(card);
+    if (card.dataset.toolId === 'tool-ip' && typeof window.checkAndInitIpTools === 'function') {
+        window.checkAndInitIpTools(true);
+    }
+    // scroll-margin-top 为固定索引预留空间，避免目标标题被索引面板挡住。
+    requestAnimationFrame(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
+function setupToolboxOverview() {
+    const overview = document.getElementById('toolbox-overview');
+    const nav = document.getElementById('toolbox-quick-nav');
+    const search = document.getElementById('toolbox-search-input');
+    const count = document.getElementById('toolbox-count');
+    const toggleIndex = document.getElementById('toolbox-toggle-index');
+    const collapseAll = document.getElementById('toolbox-collapse-all');
+    const noResults = document.getElementById('toolbox-no-results');
+    if (!overview || !nav || !search || !count || !toggleIndex || !collapseAll || !noResults) return;
+
+    if (!toolboxOverviewState) {
+        toolboxOverviewState = {
+            overview,
+            nav,
+            search,
+            count,
+            toggleIndex,
+            noResults,
+            cards: () => Array.from(document.querySelectorAll('#view-tools .tool-card'))
+        };
+
+        search.addEventListener('input', applyToolboxFilter);
+        toggleIndex.addEventListener('click', () => {
+            setToolboxIndexCollapsed(!overview.classList.contains('is-collapsed'));
+        });
+        collapseAll.addEventListener('click', () => {
+            toolboxOverviewState.cards().forEach(card => card.classList.add('collapsed'));
+            syncToolboxOverviewActive(null);
+        });
+        nav.addEventListener('click', event => {
+            const item = event.target && typeof event.target.closest === 'function'
+                ? event.target.closest('.toolbox-quick-item')
+                : null;
+            if (!item || item.hidden) return;
+            const card = toolboxOverviewState.cards().find(c => c.dataset.toolId === item.dataset.toolTarget);
+            openToolboxCard(card);
+        });
+
+        // 语言切换后卡片标题会先更新，再重建索引中的名称。
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === 'sync' && changes.meow_locale) renderToolboxOverview();
+        });
+
+        chrome.storage.sync.get(['meow_toolbox_index_collapsed'], result => {
+            if (typeof result.meow_toolbox_index_collapsed === 'boolean') {
+                setToolboxIndexCollapsed(result.meow_toolbox_index_collapsed, false);
+            } else {
+                updateToolboxIndexToggleText();
+            }
+        });
+    }
+
+    renderToolboxOverview();
+}
+
 // ================== 工具卡片折叠/展开 ==================
 function setupToolCardToggle() {
     document.querySelectorAll('.tool-card h3').forEach(h => {
@@ -982,6 +1227,7 @@ function setupToolCardToggle() {
                     window.checkAndInitIpTools(true);
                 }
             }
+            syncToolboxOverviewActive(isCollapsed ? card : null);
         };
     });
 }
@@ -1036,6 +1282,11 @@ function applySavedToolOrder() {
                 container.appendChild(cardMap[id]);
             }
         });
+        // 旧排序中没有的新工具跟随其默认的前一张卡片，避免被挤到列表最前面。
+        cards.forEach((card, i) => {
+            if (i > 0 && !savedOrder.includes(card.dataset.toolId)) cards[i - 1].after(card);
+        });
+        renderToolboxOverview();
     });
 }
 
@@ -1228,6 +1479,7 @@ function setupToolCardDrag() {
         toolDragSrcIndex = null;
         refreshIndices();
         if (keepPosition) saveToolOrder();
+        renderToolboxOverview();
     }
 
     // 使用事件委托避免每次重新绑定

@@ -456,9 +456,12 @@ function openIpToolsAndQuery() {
         toolsBtn.click();
     }
     setTimeout(() => {
-        const ipCard = document.querySelector('#view-tools .tool-card');
+        const ipCard = document.querySelector('#view-tools [data-tool-id="tool-ip"]');
         if (ipCard && ipCard.classList.contains('collapsed')) {
             ipCard.classList.remove('collapsed');
+        }
+        if (ipCard && typeof syncToolboxOverviewActive === 'function') {
+            syncToolboxOverviewActive(ipCard);
         }
         const queryBtn = document.getElementById('btn-ip-query');
         if (queryBtn) {
@@ -776,8 +779,10 @@ async function initSidepanel() {
 
     try {
         setupConverterLogic();
+        setupGoldPriceTool();
         setupStringTool();
         setupQRTool();
+        setupToolboxOverview();
         setupToolCardToggle();
         setupToolCardDrag();
         setupToolCopyButtons();

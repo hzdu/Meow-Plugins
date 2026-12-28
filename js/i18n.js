@@ -54,6 +54,16 @@ const translations = {
         "msg_fuel_unavailable": "油价服务暂时不可用，请稍后重试",
         "msg_search_loading": "查询中...",
 
+        // === 实时金价 ===
+        "tool_gold_title": "实时金价",
+        "gold_spot": "国际现货黄金",
+        "gold_refresh": "刷新",
+        "gold_cny_unit": "人民币/克",
+        "gold_usd_unit": "美元/金衡盎司",
+        "gold_delayed": "报价可能延迟，请留意更新时间",
+        "gold_cached": "刷新失败，当前显示上次报价",
+        "gold_unavailable": "暂时无法获取金价，请稍后重试",
+
         // === Popup / 通用 ===
         "tab_weather": "天气预报",
         "tab_todo": "待办事项",
@@ -334,6 +344,15 @@ const translations = {
         "sp_tab_clock": "国际时钟",
         "sp_tab_2fa": "2FA验证",
         "sp_tab_tools": "工具箱",
+        "toolbox_index_title": "工具索引",
+        "toolbox_collapse_all": "收起全部",
+        "toolbox_collapse_all_title": "收起全部工具",
+        "toolbox_collapse_index": "收起索引",
+        "toolbox_expand_index": "展开索引",
+        "toolbox_collapse_index_title": "收起工具索引",
+        "toolbox_expand_index_title": "展开工具索引",
+        "toolbox_search_ph": "搜索工具名称...",
+        "toolbox_no_results": "没有匹配的工具",
 
         "sp_search_p_placeholder": "搜索提示词...",
         "sp_search_s_placeholder": "搜索暂存内容...",
@@ -773,6 +792,16 @@ const translations = {
         "msg_fuel_unavailable": "油價服務暫時不可用，請稍後重試",
         "msg_search_loading": "查詢中...",
 
+        // === 即時金價 ===
+        "tool_gold_title": "即時金價",
+        "gold_spot": "國際現貨黃金",
+        "gold_refresh": "重新整理",
+        "gold_cny_unit": "人民幣/克",
+        "gold_usd_unit": "美元/金衡盎司",
+        "gold_delayed": "報價可能延遲，請留意更新時間",
+        "gold_cached": "更新失敗，目前顯示上次報價",
+        "gold_unavailable": "暫時無法取得金價，請稍後再試",
+
         // === Popup / 通用 ===
         "tab_weather": "天氣預報",
         "tab_todo": "待辦事項",
@@ -1052,6 +1081,15 @@ const translations = {
         "sp_tab_gallery": "圖集",
         "sp_tab_clock": "國際時鐘",
         "sp_tab_tools": "工具箱",
+        "toolbox_index_title": "工具索引",
+        "toolbox_collapse_all": "收起全部",
+        "toolbox_collapse_all_title": "收起全部工具",
+        "toolbox_collapse_index": "收起索引",
+        "toolbox_expand_index": "展開索引",
+        "toolbox_collapse_index_title": "收起工具索引",
+        "toolbox_expand_index_title": "展開工具索引",
+        "toolbox_search_ph": "搜尋工具名稱...",
+        "toolbox_no_results": "沒有符合的工具",
 
         "sp_search_p_placeholder": "搜尋提示詞...",
         "sp_search_s_placeholder": "搜尋暫存內容...",
@@ -1486,6 +1524,16 @@ const translations = {
         "msg_network_error": "Network Error",
         "msg_search_loading": "Searching...",
 
+        // === Live Gold Price ===
+        "tool_gold_title": "Live Gold Price",
+        "gold_spot": "Spot gold",
+        "gold_refresh": "Refresh",
+        "gold_cny_unit": "CNY / gram",
+        "gold_usd_unit": "USD / troy oz",
+        "gold_delayed": "Quote may be delayed. Check the update time.",
+        "gold_cached": "Refresh failed. Showing the last quote.",
+        "gold_unavailable": "Gold price unavailable. Please try again later.",
+
         // === Popup / General ===
         "tab_weather": "Weather",
         "tab_todo": "Tasks",
@@ -1771,6 +1819,15 @@ const translations = {
         "sp_tab_gallery": "Gallery",
         "sp_tab_clock": "World Clock",
         "sp_tab_tools": "Tools",
+        "toolbox_index_title": "Tool index",
+        "toolbox_collapse_all": "Collapse all",
+        "toolbox_collapse_all_title": "Collapse all tools",
+        "toolbox_collapse_index": "Collapse index",
+        "toolbox_expand_index": "Expand index",
+        "toolbox_collapse_index_title": "Collapse tool index",
+        "toolbox_expand_index_title": "Expand tool index",
+        "toolbox_search_ph": "Search tools...",
+        "toolbox_no_results": "No matching tools",
 
         "sp_search_p_placeholder": "Search prompts...",
         "sp_search_s_placeholder": "Search scratchpad...",

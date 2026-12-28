@@ -253,6 +253,29 @@
             </div>
 
             <div id="view-tools" class="view-content">
+                <section class="toolbox-overview" id="toolbox-overview" aria-label="工具索引">
+                    <div class="toolbox-overview-head">
+                        <div class="toolbox-overview-title">
+                            <span class="mi fa-regular fa-grid-2" aria-hidden="true"></span>
+                            <strong data-i18n="toolbox_index_title">工具索引</strong>
+                            <span class="toolbox-count" id="toolbox-count">0</span>
+                        </div>
+                        <div class="toolbox-overview-actions">
+                            <button type="button" class="toolbox-collapse-btn" id="toolbox-toggle-index" data-i18n-title="toolbox_collapse_index_title" title="收起索引" aria-expanded="true">
+                                <span data-i18n="toolbox_collapse_index">收起索引</span>
+                            </button>
+                            <button type="button" class="toolbox-collapse-btn toolbox-collapse-all-btn" id="toolbox-collapse-all" data-i18n-title="toolbox_collapse_all_title" title="收起全部工具" aria-label="收起全部工具">
+                                <span class="mi fa-regular fa-chevrons-up" aria-hidden="true"></span>
+                            </button>
+                        </div>
+                    </div>
+                    <label class="toolbox-search" for="toolbox-search-input">
+                        <span class="mi fa-regular fa-magnifying-glass" aria-hidden="true"></span>
+                        <input id="toolbox-search-input" type="search" autocomplete="off" data-i18n-ph="toolbox_search_ph" placeholder="搜索工具名称...">
+                    </label>
+                    <div class="toolbox-quick-nav" id="toolbox-quick-nav" role="navigation" aria-label="工具列表"></div>
+                    <div class="toolbox-no-results hidden" id="toolbox-no-results" data-i18n="toolbox_no_results">没有匹配的工具</div>
+                </section>
                 <div class="tool-card collapsed" data-tool-id="tool-ip">
                     <h3><span class="mi fa-regular fa-globe" style="font-size: 16px; color: #4f46e5;"></span> <span data-i18n="tool_ip_title">IP 信息</span> <a href="https://tool.chinaz.com" target="_blank" rel="noopener noreferrer" title="打开站长工具" class="tool-external-link" style="color:#6366f1;"><span class="mi fa-solid fa-link" style="font-size: 10px; vertical-align: middle;"></span></a> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
                     <div class="tool-body">
@@ -306,6 +329,33 @@
                             <div id="fuel-price-list" class="fuel-price-list"></div>
                             <div class="fuel-updated"><span class="mi fa-regular fa-clock-rotate-left" style="font-size: 12px;"></span> <span id="fuel-updated-time">--</span></div>
                         </div>
+                    </div>
+                </div>
+                <div class="tool-card collapsed" data-tool-id="tool-gold">
+                    <h3><span class="mi fa-regular fa-coins" style="font-size: 16px; color: #ca8a04;"></span> <span data-i18n="tool_gold_title">实时金价</span> <span class="mi toggle-icon fa-regular fa-chevron-down"></span></h3>
+                    <div class="tool-body gold-quote">
+                        <div class="gold-heading">
+                            <span data-i18n="gold_spot">国际现货黄金</span>
+                            <button type="button" id="gold-refresh-btn" class="filter-btn">
+                                <span class="mi fa-regular fa-arrow-rotate-right" aria-hidden="true"></span>
+                                <span data-i18n="gold_refresh">刷新</span>
+                            </button>
+                        </div>
+                        <dl class="gold-prices">
+                            <div>
+                                <dt data-i18n="gold_cny_unit">人民币/克</dt>
+                                <dd id="gold-cny-price">--</dd>
+                            </div>
+                            <div>
+                                <dt data-i18n="gold_usd_unit">美元/金衡盎司</dt>
+                                <dd id="gold-usd-price">--</dd>
+                            </div>
+                        </dl>
+                        <div class="gold-meta">
+                            <time id="gold-updated-time"></time>
+                            <a href="https://gold-api.com/assets/gold" target="_blank" rel="noopener noreferrer">Gold API <span class="mi fa-regular fa-arrow-up-right-from-square" aria-hidden="true"></span></a>
+                        </div>
+                        <div id="gold-status" role="status"></div>
                     </div>
                 </div>
                 <div class="tool-card collapsed" data-tool-id="tool-exchange">

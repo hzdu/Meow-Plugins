@@ -39,6 +39,7 @@ A feature-rich Chrome extension integrating calendar & to-dos, financial bookkee
 |---------|-------------|
 | IP Address Lookup | Domestic + international dual-source |
 | Real-time Oil Price / Exchange Rate | Real-time data aggregation |
+| Live Gold Price | Spot gold in CNY per gram and USD per troy ounce, refreshed every 30 seconds while visible |
 | Base64 Encode/Decode | Supports text and images |
 | Unit Conversion | Length, weight, bytes |
 | Number Tools | Abbreviation restore, thousands separator, amount in words |
