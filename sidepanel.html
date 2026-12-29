@@ -324,7 +324,7 @@
                     </div>
                     <div class="tool-body gold-quote" id="price-gold-panel" role="tabpanel" aria-labelledby="price-gold-tab" hidden>
                         <div class="gold-heading">
-                            <span data-i18n="gold_spot">国际现货黄金</span>
+                            <span data-i18n="gold_spot">今日金价（元/克）</span>
                             <button type="button" id="gold-refresh-btn" class="filter-btn">
                                 <span class="mi fa-regular fa-arrow-rotate-right" aria-hidden="true"></span>
                                 <span data-i18n="gold_refresh">刷新</span>
@@ -332,17 +332,37 @@
                         </div>
                         <dl class="gold-prices">
                             <div>
-                                <dt data-i18n="gold_cny_unit">人民币/克</dt>
-                                <dd id="gold-cny-price">--</dd>
+                                <dt data-i18n="gold_today">今日金价</dt>
+                                <dd id="gold-today-price">--</dd>
                             </div>
                             <div>
-                                <dt data-i18n="gold_usd_unit">美元/金衡盎司</dt>
-                                <dd id="gold-usd-price">--</dd>
+                                <dt data-i18n="gold_zhou-dafu">周大福</dt>
+                                <dd id="gold-zhou-dafu-price">--</dd>
+                            </div>
+                            <div>
+                                <dt data-i18n="gold-luk-fook">六福珠宝</dt>
+                                <dd id="gold-luk-fook-price">--</dd>
+                            </div>
+                            <div>
+                                <dt data-i18n="gold-china-gold">中国黄金</dt>
+                                <dd id="gold-china-gold-price">--</dd>
+                            </div>
+                            <div>
+                                <dt data-i18n="gold-boc">中国银行</dt>
+                                <dd id="gold-boc-price">--</dd>
+                            </div>
+                            <div>
+                                <dt data-i18n="gold-abc">农业银行</dt>
+                                <dd id="gold-abc-price">--</dd>
+                            </div>
+                            <div>
+                                <dt data-i18n="gold-recycle">今日回收</dt>
+                                <dd id="gold-recycle-price">--</dd>
                             </div>
                         </dl>
                         <div class="gold-meta">
                             <time id="gold-updated-time"></time>
-                            <a href="https://gold-api.com/assets/gold" target="_blank" rel="noopener noreferrer">Gold API <span class="mi fa-regular fa-arrow-up-right-from-square" aria-hidden="true"></span></a>
+                            <a href="https://60s-api.apifox.cn/" target="_blank" rel="noopener noreferrer">60s API <span class="mi fa-regular fa-arrow-up-right-from-square" aria-hidden="true"></span></a>
                         </div>
                         <div id="gold-status" role="status"></div>
                     </div>

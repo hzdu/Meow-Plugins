@@ -112,11 +112,25 @@ function setupGoldPriceTool() {
     panel.dataset.bound = '1';
 
     const refreshBtn = panel.querySelector('#gold-refresh-btn');
-    const cnyPrice = panel.querySelector('#gold-cny-price');
-    const usdPrice = panel.querySelector('#gold-usd-price');
     const updatedTime = panel.querySelector('#gold-updated-time');
     const status = panel.querySelector('#gold-status');
-    const GRAMS_PER_TROY_OUNCE = 31.1034768;
+    const priceTargets = {
+        today: panel.querySelector('#gold-today-price'),
+        zhouDafu: panel.querySelector('#gold-zhou-dafu-price'),
+        lukFook: panel.querySelector('#gold-luk-fook-price'),
+        chinaGold: panel.querySelector('#gold-china-gold-price'),
+        boc: panel.querySelector('#gold-boc-price'),
+        abc: panel.querySelector('#gold-abc-price'),
+        recycle: panel.querySelector('#gold-recycle-price')
+    };
+    // 官方实例限流或部分网络不可达时，依次尝试文档列出的公共实例。
+    const GOLD_API_SOURCES = [
+        'https://60s.viki.moe/v3/gold-price',
+        'https://60s.mizhoubaobei.top/v3/gold-price',
+        'https://60s.zellon.top/v3/gold-price',
+        'https://60s.superjeason.qzz.io/v3/gold-price'
+    ];
+    const GOLD_FETCH_TIMEOUT = 10000;
     const REFRESH_MS = 30000;
     let visible = false;
     let timer;
@@ -133,28 +147,74 @@ function setupGoldPriceTool() {
         timer = setTimeout(refresh, Math.max(0, nextRefresh - Date.now()));
     }
 
+    const compact = value => String(value || '').replace(/\s+/g, '');
+    const findByName = (items, name, field = 'name') => {
+        const exact = items.find(item => compact(item && item[field]) === name);
+        return exact || items.find(item => compact(item && item[field]).includes(name));
+    };
+    const findBrand = (items, brand) => {
+        const item = items.find(entry => compact(entry && entry.brand).includes(brand));
+        return item && item.price;
+    };
+    const findBank = (items, bank) => {
+        const item = items.find(entry => compact(entry && entry.bank).includes(bank));
+        return item && item.price;
+    };
+    const findRecycle = items => {
+        const item = items.find(entry => compact(entry && entry.type).includes('今日回收'))
+            || items.find(entry => compact(entry && entry.type).includes('黄金回收'))
+            || items[0];
+        return item && item.price;
+    };
+    const setPrice = (element, value) => {
+        if (element) element.textContent = value === undefined || value === null || value === '' ? '--' : value;
+    };
+    const fetchGoldQuote = async () => {
+        let lastError;
+        for (const url of GOLD_API_SOURCES) {
+            try {
+                const response = await fetch(url, { signal: AbortSignal.timeout(GOLD_FETCH_TIMEOUT) });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const data = await response.json();
+                if (!data || !Array.isArray(data.metals) || !Array.isArray(data.stores)
+                    || !Array.isArray(data.banks) || !Array.isArray(data.recycle)) {
+                    throw new Error('Invalid gold quote');
+                }
+                return data;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        throw lastError || new Error('Gold price fetch failed');
+    };
+
     async function refresh() {
         if (refreshBtn.disabled || !visible || document.hidden) return;
         clearTimeout(timer);
         refreshBtn.disabled = true;
         if (!updatedTime.dateTime) setStatus('msg_search_loading');
         try {
-            const response = await fetch('https://api.gold-api.com/price/XAU/CNY', {
-                signal: AbortSignal.timeout(10000)
-            });
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            const { symbol, currency, price, exchangeRate, updatedAt } = await response.json();
-            const timestamp = Date.parse(updatedAt);
-            if (symbol !== 'XAU' || currency !== 'CNY' || !Number.isFinite(timestamp)
-                || !Number.isFinite(price) || price <= 0 || !Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+            const data = await fetchGoldQuote();
+
+            const today = findByName(data.metals, '今日金价');
+            setPrice(priceTargets.today, today && today.sellPrice);
+            setPrice(priceTargets.zhouDafu, findBrand(data.stores, '周大福'));
+            setPrice(priceTargets.lukFook, findBrand(data.stores, '六福'));
+            setPrice(priceTargets.chinaGold, findBrand(data.stores, '中国黄金'));
+            setPrice(priceTargets.boc, findBank(data.banks, '中国银行'));
+            setPrice(priceTargets.abc, findBank(data.banks, '农业银行'));
+            setPrice(priceTargets.recycle, findRecycle(data.recycle));
+
+            const selected = [today, ...data.stores, ...data.banks, ...data.recycle]
+                .map(item => Number(item && item.updatedAt)).filter(Number.isFinite);
+            const timestamp = selected.length ? Math.max(...selected) : NaN;
+            if (!today || today.sellPrice === undefined || today.sellPrice === null || today.sellPrice === '') {
                 throw new Error('Invalid gold quote');
             }
-
-            // 同一笔报价包含每金衡盎司的人民币价格和 USD/CNY 汇率。
-            cnyPrice.textContent = (price / GRAMS_PER_TROY_OUNCE).toFixed(2);
-            usdPrice.textContent = (price / exchangeRate).toFixed(2);
-            updatedTime.dateTime = updatedAt;
-            updatedTime.textContent = new Date(timestamp).toLocaleString(meowI18n.lang, { hour12: false });
+            if (Number.isFinite(timestamp)) {
+                updatedTime.dateTime = new Date(timestamp).toISOString();
+                updatedTime.textContent = new Date(timestamp).toLocaleString(meowI18n.lang, { hour12: false });
+            }
             setStatus(Date.now() - timestamp > 4 * REFRESH_MS ? 'gold_delayed' : '');
         } catch (error) {
             console.warn('Gold price fetch error:', error);
