@@ -2371,7 +2371,8 @@ body.ssh-resizing-y * {
     display: none;
 }
 
-.files-context-menu {
+.files-context-menu,
+.terminal-tab-menu:popover-open {
     position: fixed;
     z-index: 1200;
     display: flex;
@@ -2386,6 +2387,14 @@ body.ssh-resizing-y * {
 
 .files-context-menu.hidden {
     display: none;
+}
+
+.terminal-tab-menu:popover-open {
+    inset: auto;
+    margin: 0;
+    width: 160px;
+    background: var(--surface-1-solid);
+    backdrop-filter: blur(18px);
 }
 
 .files-context-item {

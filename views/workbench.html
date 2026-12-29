@@ -200,7 +200,19 @@
                                         <span class="dot-amber"></span>
                                         <span class="dot-green"></span>
                                     </div>
-                                    <div class="terminal-tabs" id="terminal-tabs"></div>
+                                    <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="SSH 终端"></div>
+                                    <div class="terminal-tab-menu" id="terminal-tab-menu" popover="auto" role="menu" aria-label="终端标签操作">
+                                        <button type="button" class="files-context-item" role="menuitem" data-close-tabs="left">
+                                            <i class="fa-solid fa-angles-left"></i><span>关闭左侧标签</span>
+                                        </button>
+                                        <button type="button" class="files-context-item" role="menuitem" data-close-tabs="right">
+                                            <i class="fa-solid fa-angles-right"></i><span>关闭右侧标签</span>
+                                        </button>
+                                        <div class="files-context-separator" role="separator"></div>
+                                        <button type="button" class="files-context-item danger" role="menuitem" data-close-tabs="all">
+                                            <i class="fa-solid fa-xmark"></i><span>关闭全部标签</span>
+                                        </button>
+                                    </div>
                                     <div class="terminal-tools">
                                         <button type="button" id="btn-ssh-bridge" class="icon-ghost bridge-btn"
                                             title="真实 SSH 桥接设置">

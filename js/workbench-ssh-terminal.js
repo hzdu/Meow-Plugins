@@ -271,24 +271,25 @@ function activateSession(id) {
     syncFileBrowsers();
 }
 
+function sessionIndex(id) {
+    return sessions.findIndex(function (session) { return session.id === id; });
+}
+
 function closeSession(id, silent) {
-    var index = -1;
-    for (var i = 0; i < sessions.length; i++) {
-        if (sessions[i].id === id) {
-            index = i;
-            break;
-        }
-    }
-    if (index === -1) return;
+    closeSessionRange(sessionIndex(id), 1, silent);
+}
 
-    var session = sessions[index];
-    if (session.real) session.real.dispose();
-    session.creds = null;
-    sessions.splice(index, 1);
+function closeSessionRange(start, count, silent) {
+    if (start < 0 || count <= 0) return;
+    var closed = sessions.splice(start, count);
+    closed.forEach(function (session) {
+        if (session.real) session.real.dispose();
+        session.creds = null;
+    });
 
-    if (activeSessionId === id) {
+    if (!getActiveSession()) {
         activeSessionId = sessions.length
-            ? sessions[Math.min(index, sessions.length - 1)].id
+            ? sessions[Math.min(start, sessions.length - 1)].id
             : null;
     }
 
@@ -296,7 +297,55 @@ function closeSession(id, silent) {
     renderTerminal(false);
     renderServers();
     syncFileBrowsers();
-    if (!silent) toast('会话已关闭');
+    if (!silent) toast(closed.length === 1 ? '会话已关闭' : '已关闭 ' + closed.length + ' 个会话');
+}
+
+function bindTerminalTabMenu() {
+    var tabs = els.terminalTabs;
+    var menu = $('terminal-tab-menu');
+    var targetId;
+
+    tabs.addEventListener('contextmenu', function (event) {
+        var tab = event.target.closest('.term-tab');
+        if (!tab) return;
+        event.preventDefault();
+        targetId = tab.dataset.sid;
+        var index = sessionIndex(targetId);
+        menu.querySelector('[data-close-tabs="left"]').disabled = index === 0;
+        menu.querySelector('[data-close-tabs="right"]').disabled = index === sessions.length - 1;
+        menu.showPopover();
+        menu.style.left = Math.max(6, Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 6)) + 'px';
+        menu.style.top = Math.max(6, Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 6)) + 'px';
+        menu.querySelector('button:enabled').focus({ preventScroll: true });
+    });
+
+    menu.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-close-tabs]');
+        if (!button || button.disabled) return;
+        menu.hidePopover();
+        // 连接状态变化可能重绘标签，执行时按右键点中的会话重新定位。
+        var index = sessionIndex(targetId);
+        if (index < 0) return;
+        var action = button.dataset.closeTabs;
+        if (action === 'left') closeSessionRange(0, index);
+        else if (action === 'right') closeSessionRange(index + 1, sessions.length - index - 1);
+        else if (action === 'all') closeSessionRange(0, sessions.length);
+        focusInput();
+    });
+
+    menu.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        var items = Array.from(menu.querySelectorAll('button:enabled'));
+        var step = event.key === 'ArrowDown' ? 1 : -1;
+        items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
+
+    function hideMenu() { menu.hidePopover(); }
+    tabs.addEventListener('scroll', hideMenu);
+    window.addEventListener('resize', hideMenu);
+    window.addEventListener('blur', hideMenu);
+    document.addEventListener('meow:tabchange', hideMenu);
 }
 
 function renderSessionTabs() {
@@ -310,6 +359,7 @@ function renderSessionTabs() {
         tab.className = 'term-tab' + (session.id === activeSessionId ? ' active' : '');
         tab.dataset.sid = session.id;
         tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-haspopup', 'menu');
         tab.setAttribute('aria-selected', session.id === activeSessionId ? 'true' : 'false');
         tab.tabIndex = session.id === activeSessionId ? 0 : -1;
         tab.title = label + ' · ' + session.username + '@' + session.host + ':' + session.port;

@@ -9,7 +9,7 @@ node_modules/
 .freebuff/
 .dsh-project-memory/
 .alma-snapshots/
-AGENTS.MD
+AGENTS.md
 HANDOFF.md
 新会话一键续接开场白.txt
 *.php

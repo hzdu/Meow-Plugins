@@ -171,6 +171,8 @@ function bindStatic() {
     var xshellCancelBtn = $('btn-xshell-cancel');
     if (xshellCancelBtn) xshellCancelBtn.addEventListener('click', function () { closeModal('ssh-xshell-modal'); });
 
+    bindTerminalTabMenu();
+
     var newSessionBtn = $('btn-terminal-new');
     if (newSessionBtn) {
         newSessionBtn.addEventListener('click', function () {
