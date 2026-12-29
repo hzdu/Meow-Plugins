@@ -2258,6 +2258,94 @@ body.ssh-resizing-y * {
     opacity: 0.65;
 }
 
+.files-path-nav {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+    anchor-scope: --remote-path;
+    anchor-name: --remote-path;
+}
+
+.files-path-nav .files-breadcrumb {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.files-path-toggle {
+    width: 24px;
+    height: 22px;
+}
+
+.files-path-toggle::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
+
+.files-path-toggle[aria-expanded="true"] {
+    background: var(--surface-3);
+    color: var(--accent-2);
+}
+
+.files-path-toggle[aria-expanded="true"]::before {
+    transform: translateY(2px) rotate(225deg);
+}
+
+/* 弹出层跟随所属窗口的路径栏，底部空间不足时向上展开。 */
+.files-path-menu {
+    position: fixed;
+    position-anchor: --remote-path;
+    position-area: bottom center;
+    position-try-fallbacks: flip-block;
+    justify-self: end;
+    inset: auto;
+    margin: 4px 0;
+    width: 100%;
+    max-width: 420px;
+    max-height: min(340px, 42vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-1-solid);
+    backdrop-filter: blur(18px);
+    box-shadow: var(--elev-shadow);
+    color: var(--ink-soft);
+}
+
+.files-path-item {
+    display: block;
+    width: 100%;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font: 12px/1.5 var(--font-mono);
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.files-path-item[aria-current] {
+    color: var(--accent-2);
+    background: var(--surface-2);
+}
+
+.files-path-item:hover,
+.files-path-item:focus-visible {
+    background: var(--surface-hover);
+    color: var(--ink);
+}
+
 .files-list {
     position: relative;
     flex: 1;
@@ -2892,17 +2980,14 @@ body.ssh-resizing-y * {
     font-weight: 500;
 }
 
-.files-act-favorite.favorited {
-    color: #e0b45a;
-}
-
 .files-act-favorite.active {
     background: var(--surface-3);
     color: var(--ink);
 }
 
-.files-act-favorite.active.favorited {
-    color: #e0b45a;
+/* 金色表示服务器有收藏，实心星表示当前目录已收藏。 */
+.files-head .files-act-favorite.has-favorites {
+    color: var(--warning);
 }
 
 .files-act-favorite:disabled {

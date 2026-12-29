@@ -1,133 +1,160 @@
-/* === 实时油价样式 === */
-.fuel-result-box {
-    background: #fffbeb;
-    border: 1px solid #fcd34d;
-    border-radius: 8px;
-    padding: 12px;
-}
-
-.fuel-region-title {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 14px;
-    font-weight: 600;
-    color: #b45309;
-    margin-bottom: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px dashed #fcd34d;
-}
-
-.fuel-price-list {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-    margin-bottom: 10px;
-}
-
-.fuel-price-item {
-    background: #fff;
-    border: 1px solid #fde68a;
-    border-radius: 6px;
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.fuel-price-name {
-    font-size: 12px;
-    color: #78716c;
-}
-
-.fuel-price-value {
-    font-size: 16px;
-    font-weight: 700;
-    color: #b45309;
-}
-
-.fuel-updated {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 11px;
-    color: #a8a29e;
-}
-
-
-/* === 实时金价样式 === */
-.gold-quote {
-    padding: 10px 12px;
-    border: 1px solid #fde68a;
-    border-radius: 8px;
-    background: #fffbeb;
+/* === 实时行情：油价、金价共用报价列表 === */
+#tool-prices .tool-body {
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
-.gold-heading,
-.gold-meta {
+.fuel-query,
+.price-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.fuel-query {
+    margin-bottom: 16px;
+}
+
+#tool-prices .filter-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    flex-shrink: 0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border-color: #c7d2fe;
+    background: #eef2ff;
+    color: #4f46e5;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+#tool-prices .filter-btn:hover {
+    background: #e0e7ff;
+    border-color: #a5b4fc;
+}
+
+.price-heading {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+    align-items: center;
+    padding-bottom: 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.fuel-region-title,
+.price-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.fuel-region-title .mi {
+    color: #6366f1;
+}
+
+.gold-spot {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
+    align-items: baseline;
+    gap: 2px 6px;
 }
 
-.gold-heading {
-    color: #854d0e;
-    font-weight: 600;
-    font-size: 13px;
+#gold-today-price {
+    color: #4f46e5;
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
 }
 
 #gold-refresh-btn {
-    color: #92400e;
-    border-color: #fcd34d;
-}
-
-#gold-refresh-btn:hover {
-    background: #fef3c7;
+    grid-column: 2;
+    grid-row: 1 / 3;
 }
 
 #gold-refresh-btn:disabled .mi {
     animation: spin 0.8s linear infinite;
 }
 
-.gold-prices {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 102px), 1fr));
-    gap: 8px;
-    margin: 10px 0;
-    color: #57534e;
+/* 窄侧栏把刷新按钮放在标题行，第二行留给完整报价和单位。 */
+@container (max-width: 235px) {
+    #gold-refresh-btn {
+        grid-row: 1;
+    }
+
+    .gold-spot {
+        grid-column: 1 / -1;
+    }
+}
+
+.price-unit {
+    color: #64748b;
     font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
 }
 
-.gold-prices dd {
-    margin-top: 2px;
-    font-size: 20px;
-    font-weight: 700;
-    color: #78350f;
+.price-list {
+    border-bottom: 1px solid #e2e8f0;
 }
 
-.gold-meta {
-    padding-top: 8px;
-    border-top: 1px solid #fde68a;
-    color: #78716c;
+.price-list > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid #e2e8f0;
+}
+
+.price-list dt {
+    color: #475569;
+    font-size: 13px;
+}
+
+.price-list dd {
+    flex-shrink: 0;
+    max-width: 60%;
+    text-align: right;
+    font-size: 15px;
+    font-weight: 600;
+    color: #1e293b;
+}
+
+.price-meta {
+    align-items: center;
+    flex-wrap: wrap;
+    padding-top: 10px;
+    color: #64748b;
     font-size: 11px;
 }
 
-.gold-meta a {
-    color: #92400e;
+.price-time:has(time:empty) {
+    display: none;
+}
+
+.price-meta a {
+    margin-left: auto;
+    color: inherit;
     text-decoration: none;
 }
 
-.gold-meta a:hover {
+.price-meta a:hover {
+    color: #4f46e5;
     text-decoration: underline;
 }
 
 #gold-status:not(:empty) {
-    margin-top: 6px;
-    color: #9a3412;
+    margin-top: 8px;
+    color: #64748b;
     font-size: 12px;
+}
+
+#gold-status:is([data-i18n="gold_cached"], [data-i18n="gold_unavailable"]) {
+    color: #be123c;
 }
 
 /* === 实时汇率样式 === */

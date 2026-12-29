@@ -145,6 +145,7 @@ function connectServer(server, creds) {
 
     sessions.push(session);
     activeSessionId = session.id;
+    if (files && files.open) syncFileBrowser(files);
 
     renderSessionTabs();
     renderTerminal(true);
@@ -182,7 +183,13 @@ function onRealCwd(session, cwd) {
     var value = String(cwd || '').trim();
     if (!value || session.cwd === value) return;
     session.cwd = value;
-    if (session === getActiveSession()) updateStatusBar();
+    if (session !== getActiveSession()) return;
+    updateStatusBar();
+    // 首次读取期间才跟随终端上报的目录，避免打断用户之后的手动浏览。
+    if (files && files.autoLoad && files.sessionId === session.id &&
+        value !== '~' && value !== files.autoLoad.target) {
+        autoLoadBrowserDir(files);
+    }
 }
 
 function onRealReady(session) {

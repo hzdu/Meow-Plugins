@@ -303,7 +303,7 @@
                     </div>
                 </div>
                 <div class="tool-panel" role="tabpanel" hidden id="tool-prices">
-                    <h3><span class="mi fa-regular fa-chart-line" style="font-size: 16px; color: #ca8a04;"></span> <span id="prices-title" data-i18n="tool_prices_title">实时行情</span></h3>
+                    <h3><span class="mi fa-regular fa-chart-line" style="font-size: 16px; color: #4f46e5;"></span> <span id="prices-title" data-i18n="tool_prices_title">实时行情</span></h3>
                     <div class="tool-subtabs" id="prices-tabs" role="tablist" aria-labelledby="prices-title">
                         <button type="button" id="price-fuel-tab" role="tab" aria-controls="price-fuel-panel" aria-selected="true"
                                 tabindex="0" data-legacy-id="tool-fuel" title="实时油价" data-i18n-title="tool_fuel_title" data-i18n="tool_price_fuel">油价</button>
@@ -311,30 +311,40 @@
                                 tabindex="-1" data-legacy-id="tool-gold" title="实时金价" data-i18n-title="tool_gold_title" data-i18n="tool_price_gold">金价</button>
                     </div>
                     <div class="tool-body" id="price-fuel-panel" role="tabpanel" aria-labelledby="price-fuel-tab">
-                        <div style="display: flex; gap: 8px; margin-bottom: 8px; align-items: center;">
-                            <span class="mi fa-regular fa-location-dot" style="font-size: 18px; color: #f59e0b; flex-shrink: 0;"></span>
-                            <input type="text" id="fuel-region-input" class="converter-input full-border" style="flex: 1;" placeholder="输入地区，如：韶关曲江" value="韶关曲江" data-i18n-ph="fuel_ph_region">
-                            <button id="btn-fuel-query" class="filter-btn" style="flex-shrink: 0; background: #fef3c7; color: #b45309; border-color: #fcd34d; font-weight: 500;"><span class="mi fa-regular fa-magnifying-glass" style="font-size: 14px; vertical-align: middle;"></span> <span data-i18n="fuel_action_query">查询</span></button>
+                        <div class="fuel-query">
+                            <input type="text" id="fuel-region-input" class="converter-input full-border" placeholder="输入地区，如：韶关曲江" value="韶关曲江" data-i18n-ph="fuel_ph_region">
+                            <button type="button" id="btn-fuel-query" class="filter-btn">
+                                <span class="mi fa-regular fa-magnifying-glass" aria-hidden="true"></span>
+                                <span data-i18n="fuel_action_query">查询</span>
+                            </button>
                         </div>
-                        <div id="fuel-result-area" class="fuel-result-box hidden">
-                            <div class="fuel-region-title"><span class="mi fa-regular fa-location-dot" style="font-size: 14px; color: #f59e0b;"></span> <span id="fuel-region-name">--</span></div>
-                            <div id="fuel-price-list" class="fuel-price-list"></div>
-                            <div class="fuel-updated"><span class="mi fa-regular fa-clock-rotate-left" style="font-size: 12px;"></span> <span id="fuel-updated-time">--</span></div>
+                        <div id="fuel-result-area" class="hidden">
+                            <div class="price-heading">
+                                <span class="fuel-region-title">
+                                    <span class="mi fa-regular fa-location-dot" aria-hidden="true"></span>
+                                    <span id="fuel-region-name">--</span>
+                                </span>
+                                <span class="price-unit" data-i18n="fuel_price_unit">元/升</span>
+                            </div>
+                            <dl id="fuel-price-list" class="price-list"></dl>
+                            <div class="price-meta">
+                                <span class="price-time"><span class="mi fa-regular fa-clock" aria-hidden="true"></span> <span id="fuel-updated-time">--</span></span>
+                            </div>
                         </div>
                     </div>
-                    <div class="tool-body gold-quote" id="price-gold-panel" role="tabpanel" aria-labelledby="price-gold-tab" hidden>
-                        <div class="gold-heading">
-                            <span data-i18n="gold_spot">今日金价（元/克）</span>
+                    <div class="tool-body" id="price-gold-panel" role="tabpanel" aria-labelledby="price-gold-tab" hidden>
+                        <div class="price-heading">
+                            <span data-i18n="gold_today">今日金价</span>
+                            <div class="gold-spot">
+                                <span id="gold-today-price">--</span>
+                                <span class="price-unit" data-i18n="gold_cny_unit">元/克</span>
+                            </div>
                             <button type="button" id="gold-refresh-btn" class="filter-btn">
                                 <span class="mi fa-regular fa-arrow-rotate-right" aria-hidden="true"></span>
                                 <span data-i18n="gold_refresh">刷新</span>
                             </button>
                         </div>
-                        <dl class="gold-prices">
-                            <div>
-                                <dt data-i18n="gold_today">今日金价</dt>
-                                <dd id="gold-today-price">--</dd>
-                            </div>
+                        <dl class="price-list">
                             <div>
                                 <dt data-i18n="gold_zhou-dafu">周大福</dt>
                                 <dd id="gold-zhou-dafu-price">--</dd>
@@ -360,8 +370,8 @@
                                 <dd id="gold-recycle-price">--</dd>
                             </div>
                         </dl>
-                        <div class="gold-meta">
-                            <time id="gold-updated-time"></time>
+                        <div class="price-meta">
+                            <span class="price-time"><span class="mi fa-regular fa-clock" aria-hidden="true"></span> <time id="gold-updated-time"></time></span>
                             <a href="https://60s-api.apifox.cn/" target="_blank" rel="noopener noreferrer">60s API <span class="mi fa-regular fa-arrow-up-right-from-square" aria-hidden="true"></span></a>
                         </div>
                         <div id="gold-status" role="status"></div>

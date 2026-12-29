@@ -109,6 +109,7 @@ function closeFileBrowser(browser) {
             closeRemoteFavoritesWindow();
         }
         browser.disposed = true;
+        cancelBrowserDirLoad(browser);
         if (browser.dismissContextHandler) document.removeEventListener('mousedown', browser.dismissContextHandler);
         hideFileContextMenu(browser);
         if (browser.els.contextMenu && browser.els.contextMenu.parentNode) {

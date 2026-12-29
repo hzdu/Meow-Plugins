@@ -59,9 +59,8 @@ const translations = {
 
         // === 实时金价 ===
         "tool_gold_title": "实时金价",
-        "gold_spot": "今日金价（元/克）",
         "gold_refresh": "刷新",
-        "gold_cny_unit": "人民币/克",
+        "gold_cny_unit": "元/克",
         "gold_usd_unit": "美元/金衡盎司",
         "gold_today": "今日金价",
         "gold_zhou-dafu": "周大福",
@@ -809,10 +808,16 @@ const translations = {
 
         // === 即時金價 ===
         "tool_gold_title": "即時金價",
-        "gold_spot": "國際現貨黃金",
         "gold_refresh": "重新整理",
-        "gold_cny_unit": "人民幣/克",
+        "gold_cny_unit": "元/克",
         "gold_usd_unit": "美元/金衡盎司",
+        "gold_today": "今日金價",
+        "gold_zhou-dafu": "周大福",
+        "gold-luk-fook": "六福珠寶",
+        "gold-china-gold": "中國黃金",
+        "gold-boc": "中國銀行",
+        "gold-abc": "農業銀行",
+        "gold-recycle": "今日回收",
         "gold_delayed": "報價可能延遲，請留意更新時間",
         "gold_cached": "更新失敗，目前顯示上次報價",
         "gold_unavailable": "暫時無法取得金價，請稍後再試",
@@ -1538,7 +1543,7 @@ const translations = {
         "tool_fuel_title": "Fuel Price",
         "fuel_ph_region": "Enter region (e.g. Qujiang)",
         "fuel_action_query": "Query",
-        "fuel_price_unit": " / L",
+        "fuel_price_unit": "CNY / L",
         "msg_fuel_unavailable": "Fuel prices are unavailable. Please try again later.",
         "msg_input_region": "Please enter a region",
         "msg_query_failed": "Query failed",
@@ -1547,9 +1552,8 @@ const translations = {
 
         // === Live Gold Price ===
         "tool_gold_title": "Live Gold Price",
-        "gold_spot": "Gold price (CNY / gram)",
         "gold_refresh": "Refresh",
-        "gold_cny_unit": "CNY / gram",
+        "gold_cny_unit": "CNY / g",
         "gold_usd_unit": "USD / troy oz",
         "gold_today": "Gold price today",
         "gold_zhou-dafu": "Chow Tai Fook",

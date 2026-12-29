@@ -46,7 +46,11 @@ var FILE_BROWSER_TEMPLATE = [
     '  <input type="text" class="files-path-input" placeholder="/path/to/dir" spellcheck="false"',
     '    autocomplete="off" aria-label="远程目录路径">',
     '</div>',
-    '<div class="files-breadcrumb"></div>',
+    '<nav class="files-path-nav" aria-label="远程目录导航">',
+    '  <div class="files-breadcrumb"></div>',
+    '  <button type="button" class="files-nav-btn files-path-toggle" aria-expanded="false" title="展开完整路径" aria-label="展开完整路径"></button>',
+    '  <div class="files-path-menu" popover="auto" role="group" aria-label="全部目录层级"></div>',
+    '</nav>',
     '<div class="files-context-menu hidden" role="menu" aria-label="远程文件操作">',
     '  <button type="button" class="files-context-item files-context-newfile" role="menuitem"><i class="fa-solid fa-file-circle-plus"></i><span>新建文件</span></button>',
     '  <button type="button" class="files-context-item files-context-newdir" role="menuitem"><i class="fa-solid fa-folder-plus"></i><span>新建文件夹</span></button>',
@@ -300,6 +304,7 @@ function addRemoteFavorite(browser, path) {
     }
     list.push({ path: value, name: remoteFavoriteLabel(value) });
     saveUi();
+    fileBrowsers.forEach(updateRemoteFavoriteButton);
     return true;
 }
 
@@ -315,24 +320,26 @@ function removeRemoteFavorite(browser, path) {
         else delete ui.remoteFavorites[serverKey];
     }
     saveUi();
+    fileBrowsers.forEach(updateRemoteFavoriteButton);
     return true;
 }
 
 function updateRemoteFavoriteButton(browser) {
     if (!browser || !browser.els || !browser.els.favorite) return;
     var button = browser.els.favorite;
-    var session = remoteFavoriteSession(browser);
-    var hasSession = !!session;
-    var favorited = hasSession && !!browser.path && isRemoteFavorite(browser, browser.path);
+    var hasSession = !!remoteFavoriteSession(browser);
+    var count = remoteFavoritesForBrowser(browser, false).length;
+    var favorited = count > 0 && isRemoteFavorite(browser, browser.path);
     var active = !!(remoteFavoritesWindow.visible && remoteFavoritesWindow.browserId === browser.id);
     button.disabled = !hasSession;
+    button.classList.toggle('has-favorites', count > 0);
     button.classList.toggle('favorited', favorited);
     button.classList.toggle('active', active);
     button.title = hasSession ? (active ? '关闭收藏夹' : '打开收藏夹') : '连接服务器后可使用收藏夹';
-    if (favorited) button.title += '（当前目录已收藏）';
+    if (count) button.title += '（' + count + ' 项' + (favorited ? '，当前目录已收藏' : '') + '）';
     button.setAttribute('aria-label', button.title);
     button.setAttribute('aria-expanded', active ? 'true' : 'false');
-    button.innerHTML = '<i class="fa-' + (favorited ? 'solid' : 'regular') + ' fa-star"></i>';
+    button.querySelector('i').className = 'fa-' + (favorited ? 'solid' : 'regular') + ' fa-star';
 }
 
 function toggleCurrentRemoteFavorite(browser) {
@@ -348,7 +355,6 @@ function toggleCurrentRemoteFavorite(browser) {
     } else if (addRemoteFavorite(browser, browser.path)) {
         toast('已收藏 ' + name, 'success');
     }
-    updateRemoteFavoriteButton(browser);
     renderRemoteFavoritesWindow();
 }
 
@@ -567,7 +573,6 @@ function removeRemoteFavoriteAndRefresh(path) {
         return remoteFavoriteKey(item.path) === remoteFavoriteKey(path);
     })[0];
     if (!removeRemoteFavorite(browser, path)) return;
-    updateRemoteFavoriteButton(browser);
     renderRemoteFavoritesWindow();
     toast('已移除收藏 ' + (existing && existing.name || remoteFavoriteLabel(path)), 'info');
 }
@@ -591,8 +596,8 @@ function openRemoteFavoritesWindow(browser) {
     }
     ensureRemoteFavoritesWindow();
     var oldBrowser = fileBrowserById(remoteFavoritesWindow.browserId);
-    if (oldBrowser && oldBrowser !== browser) updateRemoteFavoriteButton(oldBrowser);
     remoteFavoritesWindow.browserId = browser.id;
+    if (oldBrowser && oldBrowser !== browser) updateRemoteFavoriteButton(oldBrowser);
     remoteFavoritesWindow.root.hidden = false;
     if (!remoteFavoritesWindow.positioned || oldBrowser !== browser) {
         positionRemoteFavoritesWindow(browser);
@@ -1097,6 +1102,7 @@ function createFileBrowser(options) {
         selectedNames: [],
         selectionAnchor: '',
         loading: false,
+        autoLoad: null,
         seq: 0,
         transfers: [],
         selectedTransfer: '',
@@ -1126,6 +1132,8 @@ function mountFileBrowser(browser, container) {
         list: body.querySelector('.files-list'),
         path: body.querySelector('.files-path-input'),
         breadcrumb: body.querySelector('.files-breadcrumb'),
+        pathToggle: body.querySelector('.files-path-toggle'),
+        pathMenu: body.querySelector('.files-path-menu'),
         contextMenu: body.querySelector('.files-context-menu'),
         contextNewFile: body.querySelector('.files-context-newfile'),
         contextNewDir: body.querySelector('.files-context-newdir'),
@@ -1188,6 +1196,18 @@ function renderBrowserTitle(browser) {
 
 function bindFileBrowser(browser) {
     var els = browser.els;
+
+    els.pathMenu.id = browser.id + '-path-menu';
+    els.pathToggle.setAttribute('popovertarget', els.pathMenu.id);
+    els.pathMenu.addEventListener('beforetoggle', function (event) {
+        var open = event.newState === 'open';
+        els.pathToggle.setAttribute('aria-expanded', String(open));
+        els.pathToggle.title = open ? '收起完整路径' : '展开完整路径';
+        els.pathToggle.setAttribute('aria-label', els.pathToggle.title);
+    });
+    els.pathMenu.addEventListener('toggle', function (event) {
+        if (event.newState === 'open') els.pathMenu.scrollTop = 0;
+    });
 
     if (els.refresh) {
         els.refresh.addEventListener('click', function () {
@@ -1302,6 +1322,7 @@ function bindFileBrowser(browser) {
 
     if (browser.body) {
         browser.body.addEventListener('keydown', function (e) {
+            if (els.pathMenu.matches(':popover-open')) return;
             var target = e.target;
             if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
             var key = String(e.key || '').toLowerCase();
@@ -1653,19 +1674,33 @@ function renderFilesPlaceholder(browser, message) {
 
 function renderBreadcrumb(browser) {
     var wrap = browser.els.breadcrumb;
-    if (!wrap) return;
-    wrap.innerHTML = '';
-    var path = browser.path || '';
-    if (!path) return;
+    var menu = browser.els.pathMenu;
+    menu.hidePopover();
+    wrap.replaceChildren();
+    menu.replaceChildren();
+    browser.els.pathToggle.classList.toggle('hidden', !browser.path);
+    if (!browser.path) return;
 
-    var parts = path.split('/').filter(Boolean);
-    var root = document.createElement('button');
-    root.type = 'button';
-    root.className = 'files-crumb' + (parts.length ? '' : ' current');
-    root.textContent = '/';
-    root.addEventListener('click', function () { loadBrowserDir(browser, '/'); });
-    wrap.appendChild(root);
+    function addCrumb(name, target, current) {
+        function navigate() { loadBrowserDir(browser, target); }
 
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'files-crumb' + (current ? ' current' : '');
+        btn.textContent = name;
+        btn.title = target;
+        if (current) btn.setAttribute('aria-current', 'location');
+        btn.addEventListener('click', navigate);
+        wrap.appendChild(btn);
+
+        var item = btn.cloneNode(true);
+        item.className = 'files-path-item';
+        item.addEventListener('click', navigate);
+        menu.appendChild(item);
+    }
+
+    var parts = browser.path.split('/').filter(Boolean);
+    addCrumb('/', '/', !parts.length);
     var built = '';
     parts.forEach(function (part, index) {
         var sep = document.createElement('span');
@@ -1674,14 +1709,7 @@ function renderBreadcrumb(browser) {
         wrap.appendChild(sep);
 
         built += '/' + part;
-        var target = built;
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'files-crumb' + (index === parts.length - 1 ? ' current' : '');
-        btn.textContent = part;
-        btn.title = target;
-        btn.addEventListener('click', function () { loadBrowserDir(browser, target); });
-        wrap.appendChild(btn);
+        addCrumb(part, built, index === parts.length - 1);
     });
 
     wrap.scrollLeft = wrap.scrollWidth;
@@ -1800,37 +1828,48 @@ function renderFiles(browser) {
     }
 }
 
+// 切换目录或会话后，旧请求即使稍后才返回也不能覆盖当前列表。
+function cancelBrowserDirLoad(browser) {
+    if (browser.autoLoad) clearTimeout(browser.autoLoad.timer);
+    browser.autoLoad = null;
+    browser.loading = false;
+    browser.seq += 1;
+}
+
 function loadBrowserDir(browser, path, options) {
     options = options || {};
     if (!browser || browser.disposed) return;
+    browser.els.pathMenu.hidePopover();
     hideFileContextMenu(browser);
+    cancelBrowserDirLoad(browser);
 
     var session = browserSession(browser);
     if (!session) {
-        browser.seq += 1;
-        browser.loading = false;
         renderFilesPlaceholder(browser, browser.docked
             ? '连接服务器后可浏览远程文件'
             : '会话已断开，请重新连接');
         return;
     }
 
-    var seq = ++browser.seq;
+    var seq = browser.seq;
     browser.loading = true;
     if (!options.quiet) setBrowserStatus(browser, '正在读取目录…', false);
 
     var raw = String(path == null ? '' : path);
     if (raw.charAt(0) !== '/') raw = raw.trim();
+    if (options.autoAttempt) browser.autoLoad = { target: raw, timer: null };
     var start = (raw && raw.charAt(0) === '/')
         ? Promise.resolve(raw)
         : session.real.sftpRealpath(raw || '.');
 
-    start.then(function (resolved) {
-        if (seq !== browser.seq) return null;
+    return start.then(function (resolved) {
+        if (seq !== browser.seq || browser.disposed) return null;
+        if (browser.autoLoad) browser.autoLoad.target = resolved;
         return session.real.sftpList(resolved);
     }).then(function (result) {
         if (!result || seq !== browser.seq || browser.disposed) return;
         browser.loading = false;
+        browser.autoLoad = null;
         browser.path = result.path || '';
         browser.sessionId = session.id;
         browser.entries = result.entries || [];
@@ -1839,24 +1878,46 @@ function loadBrowserDir(browser, path, options) {
         browser.selectionAnchor = '';
         renderFiles(browser);
     }).catch(function (err) {
-        if (seq !== browser.seq) return;
+        if (seq !== browser.seq || browser.disposed) return;
         browser.loading = false;
         var message = String(err && err.message || '读取目录失败');
-        setBrowserStatus(browser, message, true);
-        if (options.fromCwd && raw !== '/') {
-            loadBrowserDir(browser, '/', { noFallback: true, quiet: true });
+        if (browser.autoLoad && options.autoAttempt <= AUTO_LOAD_RETRY_DELAYS.length) {
+            setBrowserStatus(browser, '已连接，正在等待远程目录…', false);
+            browser.autoLoad.timer = setTimeout(function () {
+                autoLoadBrowserDir(browser, options.autoAttempt + 1);
+            }, AUTO_LOAD_RETRY_DELAYS[options.autoAttempt - 1]);
             return;
         }
+        browser.autoLoad = null;
+        if (options.fromCwd && raw !== '/') {
+            return loadBrowserDir(browser, '/', { noFallback: true });
+        }
+        if (!browser.path) renderFilesPlaceholder(browser, '读取目录失败，请点击刷新重试');
+        setBrowserStatus(browser, message, true);
         if (!options.noFallback) toast('读取远程目录失败：' + message, 'error');
     });
 }
 
+// 不等终端提示符，立即通过 SFTP 解析登录目录。仅请求失败时重试。
+var AUTO_LOAD_RETRY_DELAYS = [150, 350, 700];
+
+function autoLoadBrowserDir(browser, attempt) {
+    if (browser.disposed || (browser.docked && !browser.open)) return;
+    var session = browserSession(browser);
+    if (!session || session.id !== browser.sessionId) return;
+    return loadBrowserDir(browser, session.cwd || '.', { fromCwd: true, autoAttempt: attempt || 1 });
+}
+
 function syncFileBrowser(browser, force) {
     if (!browser || browser.disposed) return;
-    if (browser.docked && !browser.open) return;
+    if (browser.docked && !browser.open) {
+        if (browser.autoLoad) cancelBrowserDirLoad(browser);
+        return;
+    }
 
     var session = browserSession(browser);
     if (!session) {
+        cancelBrowserDirLoad(browser);
         renderFilesPlaceholder(browser, browser.docked
             ? '连接服务器后可浏览远程文件'
             : '会话已断开，请重新连接');
@@ -1865,24 +1926,11 @@ function syncFileBrowser(browser, force) {
 
     renderBrowserTitle(browser);
 
-    if (browser.docked) {
-        if (browser.sessionId !== session.id) {
-            browser.entries = [];
-            browser.path = '';
-            browser.selected = '';
-            browser.selectedNames = [];
-            browser.selectionAnchor = '';
-            browser.sessionId = session.id;
-            loadBrowserDir(browser, session.cwd || '.', { fromCwd: true });
-            return;
-        }
-        if (!browser.path) {
-            loadBrowserDir(browser, session.cwd || '.', { fromCwd: true });
-            return;
-        }
-    } else if (!browser.path) {
-        loadBrowserDir(browser, session.cwd || '.', { fromCwd: true });
-        return;
+    if (browser.sessionId !== session.id || !browser.path) {
+        if (!force && browser.sessionId === session.id && (browser.loading || browser.autoLoad)) return;
+        browser.sessionId = session.id;
+        renderFilesPlaceholder(browser, '正在读取远程目录…');
+        return autoLoadBrowserDir(browser);
     }
 
     if (force) {

@@ -298,9 +298,6 @@ function bindStatic() {
     var emptyAdd = $('btn-empty-add-server');
     if (emptyAdd) emptyAdd.addEventListener('click', function () { openServerModal(null, null); });
 
-    var emptySync = $('btn-empty-sync');
-    if (emptySync) emptySync.addEventListener('click', syncServersFromManagement);
-
     els.terminalScreen.addEventListener('click', function () {
         if (window.getSelection() && String(window.getSelection()).length) return;
         focusInput();

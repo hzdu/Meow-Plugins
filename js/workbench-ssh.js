@@ -894,7 +894,11 @@ function syncPanelLayout() {
 
     if (files) {
         files.open = isPanelVisible('files');
-        if (!files.open) hideFileContextMenu(files);
+        if (!files.open) {
+            if (files.autoLoad) cancelBrowserDirLoad(files);
+            hideFileContextMenu(files);
+            files.els.pathMenu.hidePopover();
+        }
     }
     if (!isPanelVisible('local')) {
         hideLocalContextMenu();

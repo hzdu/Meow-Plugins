@@ -809,15 +809,13 @@ btnIpQuery.innerHTML = '<span class="mi fa-regular fa-arrows-rotate" style="font
                 fuelRegionName.textContent = data.region || region;
                 fuelUpdatedTime.textContent = data.updated || '--';
 
-                // Render price list
+                // 单位统一放在地区旁，保留 v3 / v2 报价文本中的小数位。
                 fuelPriceList.innerHTML = '';
                 data.items.forEach(item => {
+                    const price = item.priceText || item.price_desc || (item.price ?? '--');
+                    const value = String(price).trim().replace(/\s*元\/升$/, '');
                     const div = document.createElement('div');
-                    div.className = 'fuel-price-item';
-                    div.innerHTML = `
-                        <span class="fuel-price-name">${escapeHtml(item.name)}</span>
-                        <span class="fuel-price-value">${escapeHtml(item.priceText || item.price_desc || (item.price + meowI18n.t('fuel_price_unit')))}</span>
-                    `;
+                    div.innerHTML = `<dt>${escapeHtml(item.name)}</dt><dd>${escapeHtml(value)}</dd>`;
                     fuelPriceList.appendChild(div);
                 });
             } catch (error) {
