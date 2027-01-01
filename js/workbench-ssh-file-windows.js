@@ -172,7 +172,7 @@ function handleFileAction(browser, action, entry) {
     if (action === 'edit') openEditor(browser, entry);
     else if (action === 'download') downloadFileEntry(browser, entry);
     else if (action === 'rename') renameFileEntry(browser, entry);
-    else if (action === 'delete') deleteFileEntry(browser, entry);
+    else if (action === 'delete') deleteSelectedFileEntries(browser, entry);
 }
 
 // ---------------------------------------------------------------- 编辑器

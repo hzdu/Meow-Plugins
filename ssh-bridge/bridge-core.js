@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 const { Client } = require('ssh2');
+const { extractRemoteArchive } = require('./remote-extract');
 
 const MAX_SESSIONS_PER_SOCKET = 6;
 const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
@@ -412,45 +413,62 @@ function renameOver(sftp, from, to, cb) {
     }
 }
 
-function removeRemoteTree(sftp, target, depth, cb) {
-    if (depth > 16) {
-        cb(new Error('目录层级过深，已停止递归删除。'));
-        return;
+// 只发送固定命令，路径作为一行数据传入。执行前再次确认目录没有变成链接。
+const REMOVE_DIR_COMMAND = `sh -c '
+IFS= read -r target || exit 1
+if [ ! -d "$target" ] || [ -L "$target" ] || [ "$target" -ef / ]; then
+    echo "目录不存在或已变更，请刷新后重试。" >&2
+    exit 1
+fi
+rm -rf -- "$target" && echo meow-removed
+'`;
+
+function removeRemotePath(session, target, expectDir, cb) {
+    let channel;
+    let timer = setTimeout(timeout, 30000);
+    function finish(err) {
+        if (!timer) return;
+        clearTimeout(timer);
+        timer = null;
+        cb(err);
     }
-    sftp.lstat(target, (err, stats) => {
-        if (err) {
-            cb(err);
-            return;
-        }
-        const mode = (stats && stats.mode) || 0;
-        if (!isDirMode(mode)) {
-            sftp.unlink(target, cb);
-            return;
-        }
-        sftp.readdir(target, (errList, list) => {
-            if (errList) {
-                cb(errList);
-                return;
+    function timeout() {
+        finish(new Error('删除超时，服务器可能仍在处理，请刷新目录确认结果。'));
+        if (channel) channel.close();
+    }
+    function onExec(err, stream) {
+        if (err) return finish(new Error('无法执行远程删除命令，请检查 SSH 命令执行权限。' + err.message));
+        if (!timer) return stream.close();
+        channel = stream;
+        clearTimeout(timer);
+        timer = setTimeout(timeout, 600000);
+        let output = '';
+        let errors = '';
+        stream.on('data', (chunk) => { output = (output + chunk).slice(-128); });
+        stream.stderr.setEncoding('utf8');
+        stream.stderr.on('data', (chunk) => { errors = (errors + chunk).slice(-1024); });
+        stream.once('error', finish);
+        stream.once('close', (code) => {
+            if (code === 0 && output.trim().endsWith('meow-removed')) return finish();
+            finish(new Error(errors.trim().split('\n').pop() || '服务器未能完成目录删除，请检查 sh、rm 和 SSH 命令执行权限。'));
+        });
+        stream.end(target + '\n');
+    }
+    withSftp(session, (err, sftp) => {
+        if (err || !timer) return finish(err);
+        sftp.lstat(target, (errStat, stats) => {
+            if (errStat || !timer) return finish(errStat);
+            const dir = isDirMode(stats.mode);
+            if (expectDir !== undefined && dir !== expectDir) {
+                return finish(new Error('目标类型已变更，请刷新目录后重试。'));
             }
-            const names = (list || []).map((item) => item.filename)
-                .filter((name) => name !== '.' && name !== '..');
-            let index = 0;
-            const next = () => {
-                if (index >= names.length) {
-                    sftp.rmdir(target, cb);
-                    return;
-                }
-                const child = joinRemote(target, names[index]);
-                index += 1;
-                removeRemoteTree(sftp, child, depth + 1, (errChild) => {
-                    if (errChild) {
-                        cb(errChild);
-                        return;
-                    }
-                    next();
-                });
-            };
-            next();
+            if (!dir) return sftp.unlink(target, finish);
+            if (/[\r\n]/.test(target)) return finish(new Error('无法删除路径包含换行符的目录。'));
+            try {
+                session.client.exec(REMOVE_DIR_COMMAND, onExec);
+            } catch (errExec) {
+                finish(errExec);
+            }
         });
     });
 }
@@ -1965,6 +1983,28 @@ class SshBridge {
             return;
         }
 
+        if (op === 'extract') {
+            const source = remotePath(msg.path);
+            const direct = msg.direct === true;
+            const name = typeof msg.name === 'string' ? msg.name : '';
+            if (!/\.(?:zip|tar\.gz|tar)$/i.test(source)) {
+                fail('请选择 .zip、.tar.gz 或 .tar 压缩文件。');
+                return;
+            }
+            if (!direct && (!name || name === '.' || name === '..' || /[\/\0]/.test(name) || Buffer.byteLength(name) > 255)) {
+                fail('解压文件夹名称无效或过长。');
+                return;
+            }
+            const dir = path.posix.dirname(source);
+            const target = direct ? dir : joinRemote(dir, name);
+            // 旧版扩展向用户承诺遇到重名会停止，只有新版明确请求覆盖时才替换文件。
+            const overwrite = direct && msg.overwrite === true;
+            extractRemoteArchive(session.client, source, target, overwrite)
+                .then((fileCount) => okay({ path: target, fileCount }))
+                .catch((err) => fail(friendlySftpError(err)));
+            return;
+        }
+
         if (op === 'copy') {
             const from = remotePath(msg.path);
             const to = remotePath(msg.target);
@@ -1998,25 +2038,18 @@ class SshBridge {
             return;
         }
 
-        if (op === 'delete') {
-            const target = remotePath(msg.path);
-            if (!target || target === '/') {
-                fail('删除路径无效，不能删除根目录。');
+        if (op === 'delete' || op === 'delete-dir') {
+            const target = typeof msg.path === 'string' && remotePath(msg.path);
+            if (!target || target.split('/').slice(1).some((part) => !part || part === '.' || part === '..')) {
+                fail('删除路径无效，不能删除根目录或使用相对路径。');
                 return;
             }
-            withSftp(session, (err, sftp) => {
-                if (err) {
-                    fail(friendlySftpError(err));
-                    return;
-                }
-                removeRemoteTree(sftp, target, 0, (errRemove) => {
-                    if (errRemove) {
-                        fail(friendlySftpError(errRemove));
-                        return;
-                    }
-                    self.log('warn', '删除远程路径 ' + session.username + '@' + session.host + ':' + target);
-                    okay({ path: target });
-                });
+            // 旧扩展的 delete 不区分文件和目录，仍以 lstat 结果为准。
+            const expectDir = op === 'delete-dir' ? true : msg.fileOnly ? false : undefined;
+            removeRemotePath(session, target, expectDir, (err) => {
+                if (err) return fail(friendlySftpError(err));
+                self.log('warn', '删除远程路径 ' + session.username + '@' + session.host + ':' + target);
+                okay({ path: target });
             });
             return;
         }

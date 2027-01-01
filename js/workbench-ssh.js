@@ -10,9 +10,9 @@ var STORE_KEY = 'meow_ssh_workspace_v1';
 var UI_KEY = 'meow_ssh_ui_v1';
 var BRIDGE_KEY = 'meow_ssh_bridge_v1';
 
-var SIDEBAR_VIEWS = ['servers', 'local', 'files', 'commands'];
-var PANEL_KEYS = ['servers', 'local', 'files', 'commands'];
-var PANEL_NAMES = { servers: '服务器', local: '本地文件', files: '远程文件', commands: '常用命令' };
+var PANEL_KEYS = ['servers', 'local', 'files', 'commands', 'notebooks'];
+var SIDEBAR_VIEWS = PANEL_KEYS;
+var PANEL_NAMES = { servers: '服务器', local: '本地文件', files: '远程文件', commands: '常用命令', notebooks: '记事本' };
 var SIDEBAR_DOCKS = ['left', 'right', 'top', 'bottom'];
 var DOCK_DEFAULT_SIZE = { left: 280, right: 280, top: 280, bottom: 280 };
 var DOCK_MIN_SIZE = { left: 200, right: 200, top: 180, bottom: 180 };
@@ -21,7 +21,8 @@ var FLOAT_DEFAULT_SIZE = {
     servers: { width: 360, height: 520 },
     local: { width: 420, height: 560 },
     files: { width: 440, height: 560 },
-    commands: { width: 380, height: 500 }
+    commands: { width: 380, height: 500 },
+    notebooks: { width: 420, height: 520 }
 };
 var TERMINAL_MIN_WIDTH = 360;
 var TERMINAL_MIN_HEIGHT = 260;
@@ -46,9 +47,10 @@ var ui = {
         servers: { open: true, dock: 'left', floating: false, floatRect: null, grow: 1 },
         local: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 },
         files: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 },
-        commands: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 }
+        commands: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 },
+        notebooks: { open: false, dock: 'left', floating: false, floatRect: null, grow: 1 }
     },
-    dockOrder: { left: ['servers', 'local', 'files', 'commands'], right: [], top: [], bottom: [] },
+    dockOrder: { left: PANEL_KEYS.slice(), right: [], top: [], bottom: [] },
     dockSizes: { left: 280, right: 280, top: 280, bottom: 280 },
     sidebarCollapsed: false,
     localShowHidden: false,
@@ -197,6 +199,7 @@ function panelElement(key) {
     if (key === 'local') return $('ssh-local-panel');
     if (key === 'files') return $('ssh-files-panel');
     if (key === 'commands') return $('ssh-commands');
+    if (key === 'notebooks') return $('ssh-notebooks');
     return null;
 }
 

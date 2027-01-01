@@ -32,24 +32,15 @@
    ========================================================================== */
 
 @media (max-width: 1180px) {
-    .brand {
-        min-width: 34px;
-    }
-    .brand-text {
-        display: none;
-    }
-    .topbar {
-        gap: 12px;
-    }
-    .clock-chip {
-        display: none;
-    }
     .month-plan {
         max-width: 320px;
     }
 }
 
 @media (max-width: 900px) {
+    :root {
+        --radius-xl: 18px;
+    }
     .app-frame {
         padding: 10px 12px 12px;
         gap: 10px;
@@ -58,16 +49,18 @@
         height: 56px;
         padding: 0 10px 0 12px;
     }
-    .glass-tab {
-        height: 38px;
-        font-size: 12.5px;
-        padding: 0 12px;
-    }
-    .glass-tab span {
+    .brand-sub {
         display: none;
     }
-    .glass-tab i {
-        font-size: 16px;
+    .brand-icon {
+        width: 32px;
+        height: 32px;
+    }
+    .glass-tab {
+        height: 32px;
+        min-width: 86px;
+        font-size: 13px;
+        padding: 0 12px;
     }
     .calendar-toolbar {
         flex-wrap: wrap;
@@ -83,6 +76,18 @@
     }
     .day-cell {
         padding: 6px;
+    }
+}
+
+@media (max-width: 520px) {
+    .brand-text,
+    .clock-chip {
+        display: none;
+    }
+    .glass-tab {
+        min-width: 74px;
+        padding: 0 8px;
+        gap: 5px;
     }
 }
 
@@ -142,22 +147,9 @@
     }
 }
 
-/* 本页确认框使用扁平深色外观 */
-body .meow-confirm-overlay {
-    background: rgba(4, 6, 10, 0.76);
-    -webkit-backdrop-filter: blur(3px);
-    backdrop-filter: blur(3px);
-}
-
+/* 本页确认框沿用工作台配色 */
 body .meow-confirm-dialog {
-    background:
-        radial-gradient(110% 70% at 50% -20%, rgba(123, 108, 255, 0.14), transparent 62%),
-        var(--surface-1);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.09),
-        0 40px 90px -40px rgba(0, 0, 0, 0.95);
-    border-radius: var(--radius-xl);
+    border: 1px solid var(--border-strong);
 }
 
 body .meow-confirm-title {

@@ -111,9 +111,8 @@
         });
     }
 
-    // 顶部 / 终端时钟
+    // 顶部导航栏时钟
     var topClock = document.getElementById('topbar-clock');
-    var termClock = document.getElementById('term-clock');
 
     function two(n) {
         return n < 10 ? '0' + n : String(n);
@@ -121,12 +120,13 @@
 
     function tickClock() {
         var d = new Date();
-        if (topClock) topClock.textContent = two(d.getHours()) + ':' + two(d.getMinutes());
-        if (termClock) termClock.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+        topClock.textContent = two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
     }
 
-    tickClock();
-    setInterval(tickClock, 1000);
+    if (topClock) {
+        tickClock();
+        setInterval(tickClock, 1000);
+    }
 
     // 指示块定位：字体/图标加载、窗口尺寸变化后都要重算
     function refreshGlider() {

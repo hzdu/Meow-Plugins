@@ -26,7 +26,9 @@ function toast(message, type) {
 function confirmDialog(options) {
     if (typeof window.showConfirmDialog === 'function') {
         try {
-            return Promise.resolve(window.showConfirmDialog(options)).catch(function () { return false; });
+            return Promise.resolve(window.showConfirmDialog(options)).catch(function () {
+                return options && options.distinguishDismiss ? null : false;
+            });
         } catch (e) { /* fall through */ }
     }
     return Promise.resolve(window.confirm(options && options.message ? options.message : '确定继续？'));
@@ -102,8 +104,19 @@ function openPrompt(options) {
     $('glass-prompt-title').textContent = options.title || '输入';
     $('glass-prompt-label').textContent = options.label || '名称';
     var input = $('glass-prompt-input');
+    input.maxLength = options.maxLength || 40;
     input.value = options.value || '';
     input.placeholder = options.placeholder || '';
+    var choice = $('glass-prompt-choice');
+    $('glass-prompt-choice-field').classList.toggle('hidden', !options.choice);
+    choice.replaceChildren();
+    if (options.choice) {
+        $('glass-prompt-choice-label').textContent = options.choice.label;
+        options.choice.items.forEach(function (item) {
+            choice.add(new Option(item.name, item.id));
+        });
+        choice.value = options.choice.value;
+    }
     var hint = $('glass-prompt-hint');
     if (options.hint) {
         hint.textContent = options.hint;
@@ -127,12 +140,13 @@ function submitPrompt() {
         toast('名称不能为空', 'error');
         return;
     }
-    if (promptValidator && promptValidator(value) === false) return;
+    var choice = $('glass-prompt-choice').value;
+    if (promptValidator && promptValidator(value, choice) === false) return;
     var callback = promptCallback;
     promptCallback = null;
     promptValidator = null;
     closeModal('glass-prompt-modal');
-    if (callback) callback(value);
+    if (callback) callback(value, choice);
 }
 
 // ======================================================================

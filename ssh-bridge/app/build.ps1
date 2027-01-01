@@ -104,6 +104,9 @@ $icon = Join-Path $appDir 'assets\icon.ico'
 $iconPng = Join-Path $appDir 'assets\icon.png'
 $manifest = Join-Path $appDir 'app.manifest'
 $refs = @('/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Core.dll')
+$wpf = Join-Path (Split-Path -Parent $csc) 'WPF'
+$refs += @('/r:System.Xaml.dll', "/r:$wpf\WindowsBase.dll", "/r:$wpf\PresentationCore.dll",
+    "/r:$wpf\PresentationFramework.dll", "/r:$wpf\WindowsFormsIntegration.dll")
 
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 `
     "/win32icon:$icon" "/win32manifest:$manifest" `
@@ -111,6 +114,7 @@ $refs = @('/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll
     $refs `
     "/resource:$icon,icon.ico" `
     "/resource:$iconPng,icon.png" `
+    "/resource:$appDir\LogView.xaml,LogView.xaml" `
     "/resource:$bridgeExe,bridge.exe" `
     (Join-Path $appDir 'MeowSshBridge.cs') `
     (Join-Path $appDir 'LogForm.cs') `

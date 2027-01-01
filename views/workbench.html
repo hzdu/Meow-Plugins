@@ -20,12 +20,7 @@
 </head>
 
 <body tabindex="-1">
-    <div class="ambient-scene" aria-hidden="true">
-        <span class="ambient-orb ambient-orb-violet"></span>
-        <span class="ambient-orb ambient-orb-cyan"></span>
-        <span class="ambient-orb ambient-orb-rose"></span>
-        <span class="ambient-haze"></span>
-    </div>
+    <div class="ambient-scene" aria-hidden="true"></div>
     <div class="app-frame">
         <!-- ================= 顶部：品牌 + 分段式 TAB ================= -->
         <header class="topbar">
@@ -50,8 +45,11 @@
             </nav>
 
             <div class="topbar-meta">
-                <span class="clock-chip" id="topbar-clock">--:--</span>
-                <a href="#" id="btn-close" class="close-btn" title="关闭">
+                <span class="clock-chip">
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    <time id="topbar-clock">--:--:--</time>
+                </span>
+                <a href="#" id="btn-close" class="close-btn" title="关闭" aria-label="关闭工作台">
                     <i class="fa-regular fa-xmark"></i>
                 </a>
             </div>
@@ -60,7 +58,7 @@
         <main class="tab-stage">
             <!-- ================= TAB 1：SSH ================= -->
             <section class="tab-view active" id="view-ssh" role="tabpanel" aria-label="SSH">
-                <!-- 分边活动栏 + 四个可独立停靠的面板槽位 -->
+                <!-- 分边活动栏与可独立停靠的工具面板 -->
                 <div class="ssh-layout" id="ssh-layout">
                     <nav class="ssh-activitybar" id="ssh-activitybar" role="toolbar"
                         aria-orientation="vertical" aria-label="SSH 侧栏视图">
@@ -85,6 +83,10 @@
                             aria-label="常用命令">
                             <i class="fa-regular fa-bolt"></i>
                         </button>
+                        <button type="button" class="activity-btn" data-view="notebooks"
+                            aria-pressed="false" aria-controls="ssh-notebooks" title="记事本" aria-label="记事本">
+                            <i class="fa-regular fa-book-open"></i>
+                        </button>
                         <span class="activity-spacer"></span>
                         <button type="button" class="activity-btn activity-collapse"
                             id="btn-ssh-sidebar-collapse" title="折叠全部侧栏（Ctrl+B）"
@@ -103,7 +105,7 @@
                         </div>
 
                         <div class="ssh-dock-middle" id="ssh-dock-middle">
-                            <!-- 左停靠区：默认承载服务器 / 远程文件 / 常用命令 -->
+                            <!-- 左停靠区 -->
                             <div class="ssh-dock ssh-dock-left" id="ssh-dock-left" data-dock="left">
                                 <div class="ssh-resizer" id="ssh-resizer-left" data-resize="left" role="separator"
                                     aria-orientation="vertical" aria-label="调整左侧栏宽度" tabindex="0"></div>
@@ -190,6 +192,78 @@
                                         <span>点击发送并执行 · Shift+点击仅填入 · 拖动排序</span>
                                     </div>
                                 </aside>
+
+                                <!-- 记事本：目录和正文共用面板，保留窄侧栏的书写空间 -->
+                                <aside class="glass-card ssh-notebooks" id="ssh-notebooks" data-panel="notebooks"
+                                    data-dock="left" aria-label="记事本" aria-hidden="true" hidden>
+                                    <div class="pane-head">
+                                        <div class="pane-title nb-library">
+                                            <i class="fa-regular fa-book-open"></i>
+                                            <span>记事本</span>
+                                            <span class="count-badge" id="ssh-notebook-count">0</span>
+                                        </div>
+                                        <div class="nb-heading nb-editor">
+                                            <button type="button" id="btn-nb-back" class="icon-ghost" title="返回记事本列表" aria-label="返回记事本列表">
+                                                <i class="fa-regular fa-arrow-left"></i>
+                                            </button>
+                                            <div>
+                                                <strong id="ssh-notebook-title"></strong>
+                                                <span id="ssh-notebook-category"></span>
+                                            </div>
+                                        </div>
+                                        <div class="pane-actions">
+                                            <button type="button" id="btn-nb-add-category" class="icon-ghost nb-library" title="新建分类" aria-label="新建分类">
+                                                <i class="fa-regular fa-folder-plus"></i>
+                                            </button>
+                                            <button type="button" id="btn-nb-add" class="icon-ghost nb-library" title="新建记事本" aria-label="新建记事本">
+                                                <i class="fa-regular fa-plus"></i>
+                                            </button>
+                                            <button type="button" id="btn-nb-edit" class="icon-ghost nb-editor" title="重命名或更改分类" aria-label="重命名或更改分类">
+                                                <i class="fa-regular fa-pen"></i>
+                                            </button>
+                                            <button type="button" id="btn-nb-delete" class="icon-ghost danger nb-editor" title="删除记事本" aria-label="删除记事本">
+                                                <i class="fa-regular fa-trash-can"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="search-box nb-library">
+                                        <i class="fa-regular fa-magnifying-glass"></i>
+                                        <input type="search" id="ssh-notebook-search" placeholder="搜索记事本 / 分类" autocomplete="off" aria-label="搜索记事本或分类">
+                                    </div>
+                                    <div class="nb-library nb-list" id="ssh-notebook-list"></div>
+                                    <div class="nb-toolbar nb-editor" role="toolbar" aria-label="记事本工具栏">
+                                        <button type="button" class="icon-ghost" id="btn-nb-lines" title="显示行号" aria-label="显示行号" aria-pressed="true"><span>显示</span>行号</button>
+                                        <button type="button" class="icon-ghost" id="btn-nb-wrap" title="边缘换行" aria-label="边缘换行" aria-pressed="true"><span>边缘</span>换行</button>
+                                        <select id="ssh-notebook-size" title="文字大小（像素）" aria-label="文字大小"></select>
+                                        <label class="icon-ghost nb-color" title="文字颜色">
+                                            <strong aria-hidden="true">A</strong>
+                                            <input id="ssh-notebook-color" type="color" value="#f7faff" aria-label="文字颜色">
+                                        </label>
+                                        <label class="icon-ghost nb-color" title="文字背景色">
+                                            <svg viewBox="0 0 20 20" aria-hidden="true">
+                                                <path d="m3 9 6-6 6 6-6 6zM5 1l5 5M3 9h12"/>
+                                                <path d="M17 11q-3 5 0 5t0-5" fill="currentColor"/>
+                                            </svg>
+                                            <input id="ssh-notebook-background" type="color" value="#121c40" aria-label="文字背景色">
+                                        </label>
+                                        <button type="button" class="icon-ghost" id="btn-nb-reset" title="恢复默认显示" aria-label="恢复默认显示">
+                                            <svg viewBox="0 0 20 20" aria-hidden="true">
+                                                <path d="M3 3v5h5M3 8a7 7 0 1 1 1 6"/>
+                                            </svg>
+                                        </button>
+                                    </div>
+                                    <div class="nb-sheet glass-input nb-editor">
+                                        <div class="nb-gutter" aria-hidden="true">
+                                            <div id="ssh-notebook-numbers"></div>
+                                        </div>
+                                        <textarea id="ssh-notebook-text" spellcheck="false" wrap="soft"
+                                            placeholder="开始记录，内容自动保存…" aria-label="记事本正文"></textarea>
+                                    </div>
+                                    <div class="pane-foot nb-editor">
+                                        <span id="ssh-notebook-status" role="status"></span>
+                                        <span id="ssh-notebook-lines"></span>
+                                    </div>
+                                </aside>
                             </div>
 
                             <!-- 终端 -->
@@ -238,12 +312,15 @@
 
                                 <div class="terminal-body">
                                     <div class="terminal-empty" id="terminal-empty">
-                                        <div class="empty-orbit">
-                                            <i class="fa-regular fa-terminal"></i>
+                                        <div class="terminal-symbol" aria-hidden="true">
+                                            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor"
+                                                stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+                                                <path d="m7 12 13 12L7 36M25 36h16" />
+                                            </svg>
                                         </div>
                                         <h2>SSH 终端</h2>
-                                        <p>连接真实服务器。首次使用需要先启动本机桥接服务；<br>
-                                            支持分组、常用命令与多会话标签。</p>
+                                        <p>首次连接前，请先启动本机 SSH 桥接服务。<br>
+                                            支持服务器分组、常用命令与多会话标签。</p>
                                         <div class="empty-actions">
                                             <button type="button" class="glass-btn primary" id="btn-empty-add-server">
                                                 <i class="fa-regular fa-plus"></i> 添加服务器
@@ -278,7 +355,6 @@
                                     </div>
                                     <div class="status-right">
                                         <span>UTF-8</span>
-                                        <span id="term-clock">--:--:--</span>
                                     </div>
                                 </footer>
                             </section>
@@ -715,6 +791,10 @@
                     <span id="glass-prompt-label">名称</span>
                     <input type="text" id="glass-prompt-input" class="glass-input" maxlength="40">
                 </label>
+                <label class="field hidden" id="glass-prompt-choice-field">
+                    <span id="glass-prompt-choice-label"></span>
+                    <select id="glass-prompt-choice" class="glass-input"></select>
+                </label>
                 <p class="form-hint hidden" id="glass-prompt-hint"></p>
             </div>
             <div class="modal-footer">
@@ -742,6 +822,8 @@
     <script src="../js/workbench-ssh.js"></script>
     <script src="../js/workbench-ssh-ui.js"></script>
     <script src="../js/workbench-ssh-servers.js"></script>
+    <script src="../js/server-notebooks.js"></script>
+    <script src="../js/workbench-ssh-notebooks.js"></script>
     <script src="../js/workbench-ssh-terminal.js"></script>
     <script src="../js/workbench-ssh-files.js"></script>
     <script src="../js/workbench-ssh-local.js"></script>

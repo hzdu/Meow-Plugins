@@ -8,7 +8,8 @@ const loadAndRenderFinanceList = async (dateKey) => {
     exitFinEditMode(); 
 };
 
-// === 收入「从存款划入」/ 存款「存入固定资产」 ===
+// === 收入、存款可存入固定资产，借款可从存款划入 ===
+const LEGACY_INCOME_SOURCE = 'legacy-income-source';
 const formatDepositBalance = (v) => `¥${(parseFloat(v) || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`;
 
 // 刷新存款账户下拉；nextId 传 undefined 时保留当前选中项
@@ -24,14 +25,24 @@ const refreshFinDepositOptions = (nextId) => {
 
     const keep = nextId === undefined ? (finFromDepositSelect.value || '') : nextId;
     finFromDepositSelect.innerHTML = '';
-    const noneText = isDeposit
-        ? (meowI18n.t('fin_to_deposit_none') || '不存入固定资产')
-        : (meowI18n.t('fin_from_deposit_none') || '不从存款划入');
-    finFromDepositSelect.appendChild(new Option(noneText, ''));
+    const noneKey = isIncome ? 'fin_income_deposit_none' : isDeposit ? 'fin_to_deposit_none' : 'fin_from_deposit_none';
+    const none = new Option(meowI18n.t(noneKey), '');
+    none.dataset.i18n = noneKey;
+    finFromDepositSelect.appendChild(none);
+
+    // 旧版收入的账户是划出方。单独保留原选项，避免编辑备注时把扣款改成存入。
+    const old = currentFinList[editingFinIndex];
+    if (isIncome && old?.type === 'income' && old.fromDepositId) {
+        const source = deposits.find(a => a.id === old.fromDepositId);
+        if (source) {
+            finFromDepositSelect.appendChild(new Option(`${meowI18n.t('month_begin_from_deposit')} · ${source.name}`, LEGACY_INCOME_SOURCE));
+        }
+    }
     deposits.forEach(a => {
         finFromDepositSelect.appendChild(new Option(`${a.name} · ${formatDepositBalance(a.amount)}`, a.id));
     });
-    finFromDepositSelect.value = deposits.some(a => a.id === keep) ? keep : '';
+    finFromDepositSelect.value = keep;
+    if (finFromDepositSelect.selectedIndex < 0) finFromDepositSelect.value = '';
 };
 
 // === 还款：关联借款选择 ===
@@ -141,7 +152,18 @@ const renderFinanceView = () => {
             const hasLinks = !!(item.id && finLinks.some(l => l.from.id === item.id || l.to.id === item.id));
             li.innerHTML = `<div class="fin-info"><span class="fin-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span><span class="fin-meta">${metaLabel}${fromChip}</span>${tagsRow}</div><div style="display:flex;align-items:center;gap:5px;"><span class="fin-val ${valClass}">${valSign}${val.toFixed(2)}</span><span class="material-icons fin-link-btn ${hasLinks?'has-links':''}" title="账本关联">hub</span><span class="material-icons edit-btn">edit</span><span class="material-icons delete-btn">close</span></div>`;
             
-            li.querySelector(".delete-btn").onclick = () => { if(editingFinIndex===index)exitFinEditMode(); const delId = item.id; revertFinDepositEffect(item); currentFinList.splice(index,1); saveFinanceData(); if (delId) cleanupFinLinks(delId); refreshFinDepositOptions(''); };
+            li.querySelector(".delete-btn").onclick = () => {
+                revertFinDepositEffect(item);
+                currentFinList.splice(index, 1);
+                cleanupFinLinks(item.id);
+                if (editingFinIndex === index) {
+                    exitFinEditMode();
+                } else {
+                    if (editingFinIndex > index) editingFinIndex--;
+                    refreshFinDepositOptions();
+                }
+                saveFinanceData();
+            };
             li.querySelector(".edit-btn").onclick = () => enterFinEditMode(index, item);
             li.querySelector(".fin-link-btn").onclick = () => openFinLinkModal(index, item);
             finList.appendChild(li);
@@ -154,7 +176,8 @@ const renderFinanceView = () => {
 const enterFinEditMode = (index, item) => {
     if (item.type === 'opening') { if (typeof showToast === 'function') showToast(meowI18n.t('month_begin_opening_edit_blocked')); return; }
     editingFinIndex = index; finType.value = item.type; finAmount.value = item.amount; finNote.value = item.note;
-    refreshFinDepositOptions(item.fromDepositId || item.toDepositId || '');
+    const legacySource = item.type === 'income' && item.fromDepositId;
+    refreshFinDepositOptions(legacySource ? LEGACY_INCOME_SOURCE : item.toDepositId || item.fromDepositId || '');
     refreshFinRepayLoanOptions(item.repayLoanId || '');
     addFinBtn.innerHTML = "save"; cancelFinBtn.classList.remove("hidden"); finInputRow.classList.add("editing"); finAmount.focus();
     renderFinanceView();
@@ -174,18 +197,20 @@ const addFinance = () => {
             ? finFromDepositSelect.value
             : '';
 
-        // 收入/借款可指定从某个存款账户划入
+        // 仅借款和明确保留原划入方式的旧收入会扣款。
+        const legacySource = type === 'income' && pickedId === LEGACY_INCOME_SOURCE && old?.fromDepositId;
         let fromDepositId = '', fromDepositName = '', depositDeducted = 0;
-        if ((type === 'income' || type === 'loan') && pickedId) {
-            fromDepositId = pickedId;
+        if ((type === 'loan' && pickedId) || legacySource) {
+            fromDepositId = legacySource || pickedId;
             const asset = typeof getDepositAssetById === 'function' ? getDepositAssetById(fromDepositId) : null;
             if (!asset) {
                 showToast(meowI18n.t('fin_msg_deposit_missing') || '存款账户不存在');
                 return;
             }
-            // 编辑同一账户时，上次划出的额度先算回可用余额再校验
+            // 编辑时按撤销旧记录后的余额校验，收入改成同账户借款时需先扣除原入账。
             const refundable = (old && old.fromDepositId === fromDepositId) ? (old.depositDeducted || 0) : 0;
-            const available = Math.round(((parseFloat(asset.amount) || 0) + refundable) * 100) / 100;
+            const credited = old?.toDepositId === fromDepositId ? (old.depositAdded || 0) : 0;
+            const available = Math.round(((parseFloat(asset.amount) || 0) + refundable - credited) * 100) / 100;
             if (amount > available) {
                 showToast(`${meowI18n.t('fin_msg_deposit_insufficient') || '存款余额不足'} · ${formatDepositBalance(available)}`);
                 return;
@@ -194,9 +219,9 @@ const addFinance = () => {
             depositDeducted = amount;
         }
 
-        // 存款可指定存入哪个固定资产账户
+        // 收入保留原收支类型，与存款共用入账和撤销逻辑。
         let toDepositId = '', toDepositName = '', depositAdded = 0;
-        if (type === 'deposit' && pickedId) {
+        if ((type === 'income' || type === 'deposit') && pickedId && !legacySource) {
             toDepositId = pickedId;
             const asset = typeof getDepositAssetById === 'function' ? getDepositAssetById(toDepositId) : null;
             if (!asset) {
@@ -272,7 +297,7 @@ const addFinance = () => {
     } else { finAmount.style.border = "1px solid red"; setTimeout(() => finAmount.style.border = "1px solid #eee", 1000); }
 };
 const saveFinanceData = () => {
-    if (editingFinIndex === -1) renderFinanceView();
+    renderFinanceView();
     const key = `fin_${selectedDateKey}`;
     if (currentFinList.length > 0) chrome.storage.sync.set({[key]: currentFinList}, () => { renderCalendar(); checkAndHighlightTabs(selectedDateKey); });
     else chrome.storage.sync.remove(key, () => { renderCalendar(); checkAndHighlightTabs(selectedDateKey); });

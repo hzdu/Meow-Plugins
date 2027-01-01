@@ -198,6 +198,7 @@ function bindStatic() {
     initFileBrowsers();
     // 本地文件面板：浏览、新建目录、编辑文本、删除本机文件，拖到远程文件面板即可上传
     initLocalBrowser();
+    initSshNotebooks();
 
     var filesToggle = $('btn-terminal-files');
     if (filesToggle) filesToggle.addEventListener('click', function () { toggleFilesPanel(); });
@@ -338,7 +339,7 @@ function bindStatic() {
     var promptInput = $('glass-prompt-input');
     if (promptInput) {
         promptInput.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.isComposing) {
                 e.preventDefault();
                 submitPrompt();
             }
@@ -436,6 +437,7 @@ function normalizeUi(savedUi) {
             bottom: validSize(sizes.bottom, bottomFallback)
         },
         sidebarCollapsed: !!savedUi.sidebarCollapsed,
+        notebookView: savedUi.notebookView || {},
         localShowHidden: !!savedUi.localShowHidden,
         localFavorites: normalizeLocalFavorites(savedUi.localFavorites),
         remoteFavorites: typeof normalizeRemoteFavorites === 'function'

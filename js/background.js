@@ -3,7 +3,7 @@
 // 与 popup / sidepanel 共用同一份备份脱密实现，避免两边各写一遍越走越远。
 // 必须用 getURL：importScripts 的相对路径是按本脚本所在目录（js/）解析的，
 // 写 'js/utils.js' 会去找 js/js/utils.js，直接 404 导致 SW 注册失败。
-importScripts(chrome.runtime.getURL('js/utils.js'));
+importScripts(chrome.runtime.getURL('js/utils.js'), chrome.runtime.getURL('js/server-notebooks.js'));
 
 // === 变量：跟踪当前窗口 ID ===
 let currentWindowId = chrome.windows.WINDOW_ID_NONE;
@@ -454,6 +454,15 @@ function sendMessageToActiveTab(tabId, message) {
 
 // === 消息监听 (截图、代理请求、稍后阅读、备份设置、批量定时) ===
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.action === 'save-server-notebook-text') {
+    if (!sender.url?.startsWith(chrome.runtime.getURL('/')) ||
+        typeof message.id !== 'string' || typeof message.content !== 'string') return;
+    ServerNotebooks.change(message.id, { content: message.content })
+      .then(({ updatedAt }) => sendResponse({ success: true, updatedAt }))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
   // 1. 截图功能
   if (message.action === 'capture-visible-tab') {
     chrome.tabs.captureVisibleTab(null, { format: 'png' })

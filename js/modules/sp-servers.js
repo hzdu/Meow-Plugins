@@ -2131,13 +2131,8 @@ function setupServerLogic() {
     let srvNotebooks = [];          // [{ id, name, content, updatedAt }]
     let srvActiveNotebookId = '';
     let srvNotebookMenuEl = null;
+    const pendingNotebookText = new Map();
 
-    function genSrvNotebookId() {
-        return 'nb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-    }
-    function saveSrvNotebooks() {
-        chrome.storage.local.set({ 'meow_srv_notebooks': srvNotebooks });
-    }
     function getActiveSrvNotebook() {
         return srvNotebooks.find(n => n.id === srvActiveNotebookId) || null;
     }
@@ -2145,43 +2140,27 @@ function setupServerLogic() {
         return content ? content.split('\n').length : 0;
     }
     function persistActiveSrvNotebook() {
-        chrome.storage.local.set({ 'meow_srv_active_notebook': srvActiveNotebookId });
+        chrome.storage.local.set({ [ServerNotebooks.activeKey]: srvActiveNotebookId });
+    }
+
+    function applySrvNotebooks(books, activeId) {
+        srvNotebooks = books;
+        for (const id of pendingNotebookText.keys()) {
+            if (!books.some(book => book.id === id)) pendingNotebookText.delete(id);
+        }
+        srvActiveNotebookId = books.some(n => n.id === activeId) ? activeId : (books[0]?.id || '');
+        const menuOpen = !!srvNotebookMenuEl;
+        renderSrvNotebook();
+        if (menuOpen) openSrvNotebookMenu();
     }
 
     async function loadSrvNotebooks() {
         try {
-            const data = await chrome.storage.local.get(['meow_srv_notebooks', 'meow_srv_active_notebook', 'meow_srv_commands']);
-            if (Array.isArray(data.meow_srv_notebooks)) {
-                srvNotebooks = data.meow_srv_notebooks
-                    .filter(n => n && typeof n === 'object')
-                    .map(n => ({
-                        id: String(n.id || genSrvNotebookId()),
-                        name: String(n.name || '未命名记事本'),
-                        content: typeof n.content === 'string' ? n.content : '',
-                        updatedAt: Number(n.updatedAt) || Date.now()
-                    }));
-            } else {
-                // 首次使用：把旧的单一记录迁移为「我的记事本」
-                const legacy = typeof data.meow_srv_commands === 'string' ? data.meow_srv_commands : '';
-                srvNotebooks = [{
-                    id: genSrvNotebookId(),
-                    name: '我的记事本',
-                    content: legacy,
-                    updatedAt: Date.now()
-                }];
-                saveSrvNotebooks();
-                if (legacy) chrome.storage.local.remove('meow_srv_commands');
-            }
-            const storedActive = data.meow_srv_active_notebook;
-            srvActiveNotebookId = srvNotebooks.some(n => n.id === storedActive)
-                ? storedActive
-                : (srvNotebooks[0] ? srvNotebooks[0].id : '');
-            renderSrvNotebook();
+            const { books, activeId } = await ServerNotebooks.load(true);
+            applySrvNotebooks(books, activeId);
         } catch (e) {
             console.error('加载记事本失败:', e);
-            srvNotebooks = [];
-            srvActiveNotebookId = '';
-            renderSrvNotebook();
+            showToast('加载记事本失败，请重试');
         }
     }
 
@@ -2206,8 +2185,9 @@ function setupServerLogic() {
         emptyEl.classList.toggle('hidden', hasNotebook);
 
         if (hasNotebook) {
-            if (textarea.value !== current.content) textarea.value = current.content;
-            metaEl.textContent = countSrvNotebookLines(current.content) + ' 行';
+            const content = pendingNotebookText.get(current.id)?.content ?? current.content;
+            if (textarea.value !== content) textarea.value = content;
+            metaEl.textContent = countSrvNotebookLines(content) + ' 行';
         } else {
             textarea.value = '';
             metaEl.textContent = '0 行';
@@ -2297,12 +2277,14 @@ function setupServerLogic() {
         if (!name) { showToast('记事本名称不能为空'); return; }
         if (srvNotebooks.some(n => n.name === name)) { showToast('已存在同名记事本'); return; }
 
-        const nb = { id: genSrvNotebookId(), name, content: '', updatedAt: Date.now() };
-        srvNotebooks.push(nb);
-        srvActiveNotebookId = nb.id;
-        saveSrvNotebooks();
-        persistActiveSrvNotebook();
-        renderSrvNotebook();
+        const id = 'nb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        try {
+            const { books } = await ServerNotebooks.change(id, { name }, { create: true, activate: true });
+            applySrvNotebooks(books, id);
+        } catch (err) {
+            showToast(err.message || '新建记事本失败');
+            return;
+        }
         const textarea = document.getElementById('srv-commands-textarea');
         if (textarea) textarea.focus();
     }
@@ -2317,29 +2299,26 @@ function setupServerLogic() {
         if (name === current.name) return;
         if (srvNotebooks.some(n => n.id !== current.id && n.name === name)) { showToast('已存在同名记事本'); return; }
 
-        current.name = name;
-        current.updatedAt = Date.now();
-        saveSrvNotebooks();
-        renderSrvNotebook();
-        showToast('已重命名');
+        try {
+            const { books } = await ServerNotebooks.change(current.id, { name });
+            applySrvNotebooks(books, current.id);
+            showToast('已重命名');
+        } catch (err) {
+            showToast(err.message || '重命名失败');
+        }
     }
 
     async function deleteSrvNotebook() {
         const current = getActiveSrvNotebook();
         if (!current) return;
-        if (!await showConfirmDialog({ message: `确定删除记事本「${current.name}」？其中的内容将一并删除。`, type: 'danger', confirmText: '删除' })) return;
-
-        const index = srvNotebooks.findIndex(n => n.id === current.id);
-        srvNotebooks.splice(index, 1);
-        if (srvNotebooks.length > 0) {
-            srvActiveNotebookId = srvNotebooks[Math.min(index, srvNotebooks.length - 1)].id;
-        } else {
-            srvActiveNotebookId = '';
+        if (!await showConfirmDialog({ message: `确定删除记事本「${current.name}」及其内容？工作台的「侧栏记事本」也会同步删除。`, type: 'danger', confirmText: '删除', defaultConfirm: false })) return;
+        try {
+            const { books, activeId } = await ServerNotebooks.change(current.id, null);
+            applySrvNotebooks(books, activeId);
+            showToast('已删除');
+        } catch (err) {
+            showToast(err.message || '删除记事本失败');
         }
-        saveSrvNotebooks();
-        persistActiveSrvNotebook();
-        renderSrvNotebook();
-        showToast('已删除');
     }
 
     // 打开记事本弹窗
@@ -2378,13 +2357,28 @@ function setupServerLogic() {
     document.getElementById('srv-nb-del-btn').addEventListener('click', deleteSrvNotebook);
 
     // 监听 Textarea 输入并实时保存到当前记事本
-    document.getElementById('srv-commands-textarea').addEventListener('input', function() {
+    document.getElementById('srv-commands-textarea').addEventListener('input', async function() {
         const current = getActiveSrvNotebook();
         if (!current) return;
-        current.content = this.value;
-        current.updatedAt = Date.now();
-        saveSrvNotebooks();
-        document.getElementById('srv-nb-meta').textContent = countSrvNotebookLines(this.value) + ' 行';
+        // 用请求身份区分连续输入和撤销，内容相同的旧回执不能清除新的待保存状态。
+        const pending = { content: this.value };
+        pendingNotebookText.set(current.id, pending);
+        const meta = document.getElementById('srv-nb-meta');
+        meta.textContent = countSrvNotebookLines(pending.content) + ' 行';
+        try {
+            const updatedAt = await ServerNotebooks.saveText(current.id, pending.content);
+            if (pendingNotebookText.get(current.id) !== pending) return;
+            pendingNotebookText.delete(current.id);
+            const latest = srvNotebooks.find(book => book.id === current.id);
+            if (!latest) return;
+            ServerNotebooks.applySavedText(latest, pending.content, updatedAt);
+            if (current.id === srvActiveNotebookId && this.value !== latest.content) {
+                this.value = latest.content;
+                meta.textContent = countSrvNotebookLines(latest.content) + ' 行';
+            }
+        } catch (err) {
+            if (pendingNotebookText.get(current.id) === pending) showToast('记事本保存失败，请重试');
+        }
     });
 
     // === 分类管理弹窗 ===
@@ -2517,6 +2511,12 @@ function setupServerLogic() {
 
     // 存储变化监听
     chrome.storage.onChanged.addListener(function(changes, area) {
+        if (area === 'local' && changes[ServerNotebooks.key] && !commandsModal.classList.contains('hidden')) {
+            const books = ServerNotebooks.normalize(changes[ServerNotebooks.key].newValue);
+            const activeId = books.some(n => n.id === srvActiveNotebookId)
+                ? srvActiveNotebookId : changes[ServerNotebooks.activeKey]?.newValue;
+            applySrvNotebooks(books, activeId);
+        }
         if (area === 'local' && changes.meow_servers) {
             myServers = changes.meow_servers.newValue || [];
             const view = document.getElementById('view-servers');

@@ -905,36 +905,3 @@ function renameFileEntry(browser, entry) {
         }
     });
 }
-
-function deleteFileEntry(browser, entry) {
-    var session = browserSession(browser);
-    if (!session) {
-        toast('请先连接服务器', 'error');
-        return;
-    }
-
-    var target = filePathJoin(browser.path, entry.name);
-    var isDir = entry.type === 'dir';
-
-    confirmDialog({
-        title: isDir ? '删除远程目录' : '删除远程文件',
-        message: '确定删除 ' + target + ' 吗？' +
-            (isDir ? '目录及其所有内容会被递归删除，' : '') + '此操作不可撤销。',
-        type: 'danger',
-        confirmText: '删除'
-    }).then(function (ok) {
-        if (!ok) return;
-        setBrowserStatus(browser, '正在删除 ' + entry.name + '…', false);
-        session.real.sftpRemove(target).then(function () {
-            toast('已删除 ' + entry.name, 'success');
-            if (fileEditor.kind === 'remote' && fileEditor.path === target) {
-                closeModal('ssh-file-editor-modal');
-                resetEditor();
-            }
-            refreshFileBrowsersForPaths(session.id, [target]);
-        }).catch(function (err) {
-            setBrowserStatus(browser, err.message || '删除失败', true);
-            toast('删除失败：' + (err.message || '未知错误'), 'error');
-        });
-    });
-}

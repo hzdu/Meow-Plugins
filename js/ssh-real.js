@@ -386,7 +386,8 @@
                 var reqId = nextSftpId();
                 var timer = setTimeout(function () {
                     sftpRequests.delete(reqId);
-                    reject(new Error('远程文件操作超时，请重试。'));
+                    var removing = payload.op === 'delete' || payload.op === 'delete-dir';
+                    reject(new Error(removing ? '删除超时，请刷新目录确认结果。' : '远程文件操作超时，请重试。'));
                 }, timeoutMs || 30000);
                 sftpRequests.set(reqId, { resolve: resolve, reject: reject, timer: timer });
 
@@ -1093,9 +1094,29 @@
             });
         }
 
-        function sftpRemove(path) {
-            return sftpRequest({ op: 'delete', path: path }, 120000).then(function (msg) {
+        function sftpExtract(path, name) {
+            var direct = name === undefined;
+            return sftpRequest({ op: 'extract', path: path, direct: direct, overwrite: direct, name: name }, 610000).then(function (msg) {
+                return { path: msg.path, fileCount: msg.fileCount };
+            }).catch(function (err) {
+                if (/不支持的远程文件操作.*extract/.test(err.message) ||
+                    (direct && /解压文件夹名称无效或过长|请重新解压并选择「否，新建文件夹」/.test(err.message))) {
+                    throw new Error('请更新并重启 SSH 桥接，桌面版请使用新版 MeowSshBridge.exe。');
+                }
+                throw err;
+            });
+        }
+
+        function sftpRemove(path, type) {
+            var dir = type === 'dir';
+            var op = dir ? 'delete-dir' : 'delete';
+            return sftpRequest({ op: op, path: path, fileOnly: !!type && !dir }, dir ? 640000 : 40000).then(function (msg) {
                 return msg.path || path;
+            }).catch(function (err) {
+                if (/不支持的远程文件操作.*delete-dir/.test(err.message)) {
+                    throw new Error('请更新并重启 SSH 桥接，桌面版请使用新版 MeowSshBridge.exe。');
+                }
+                throw err;
             });
         }
 
@@ -1171,6 +1192,7 @@
             sftpMkdir: sftpMkdir,
             sftpRename: sftpRename,
             sftpCopy: sftpCopy,
+            sftpExtract: sftpExtract,
             sftpRemove: sftpRemove,
             writeNotice: writeNotice,
             dispose: dispose,

@@ -1,7 +1,7 @@
 // js/meow-confirm.js - iOS 风格确认对话框独立模块
 // 用法: const ok = await showConfirmDialog({ message: '确定删除?', type: 'danger' });
 // 选项: title, message, type('danger'|'warning'|'info'), confirmText, cancelText, defaultConfirm(false=Enter 走取消)
-// 返回: Promise<boolean>  true=确认, false=取消
+// 返回: true=确认, false=取消。启用 distinguishDismiss 时，Esc 和点击遮罩返回 null
 // 键盘: ←/→ 或 Tab 切换选中按钮，Enter 执行选中按钮，Esc 取消
 
 (function () {
@@ -57,7 +57,8 @@
      * @param {string} [options.confirmText] - 确认按钮文本
      * @param {string} [options.cancelText] - 取消按钮文本
      * @param {boolean} [options.defaultConfirm=true] - 传 false 时 Enter 落在"取消"上
-     * @returns {Promise<boolean>} true=确认, false=取消
+     * @param {boolean} [options.distinguishDismiss=false] - 区分主动选择第二项和关闭弹窗
+     * @returns {Promise<boolean|null>} true=确认, false=取消, null=仅关闭
      */
     function showConfirmDialog(options) {
         options = options || {};
@@ -67,6 +68,7 @@
         var message = options.message || '';
         var confirmText = options.confirmText || d.confirm;
         var cancelText = options.cancelText || d.cancel;
+        var dismissed = options.distinguishDismiss ? null : false;
 
         return new Promise(function (resolve) {
             var overlay = document.createElement('div');
@@ -120,14 +122,14 @@
                 });
             });
 
-            // 点击遮罩层空白处 = 取消
+            // 点击遮罩层空白处关闭
             overlay.addEventListener('click', function (e) {
-                if (e.target === overlay) finish(false);
+                if (e.target === overlay) finish(dismissed);
             });
 
             // 键盘导航
             function onKeydown(e) {
-                if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+                if (e.key === 'Escape') { e.preventDefault(); finish(dismissed); }
                 else if (e.key === 'Enter') { e.preventDefault(); finish(btns[selected].dataset.result === 'true'); }
                 else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab') {
                     e.preventDefault();

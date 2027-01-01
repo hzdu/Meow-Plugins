@@ -3,25 +3,12 @@
 */
 
 /* ==========================================================================
-   通用扁平卡片 / 控件（保留原类名以兼容脚本）
+   通用卡片与控件布局，玻璃质感由 workbench-glass.css 统一设置
    ========================================================================== */
 
 .glass-card {
     position: relative;
-    border-radius: var(--radius-xl);
-    background: var(--surface-1);
     border: 1px solid var(--border);
-    box-shadow: var(--panel-shadow);
-}
-
-/* 卡片顶部高光：一条极细的漫反射线，扁平但有体积感 */
-.glass-card::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: var(--sheen);
 }
 
 .icon-ghost {
@@ -87,65 +74,17 @@
     justify-content: center;
     gap: 7px;
     padding: 0 16px;
-    border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 52%),
-        var(--surface-2);
     color: var(--ink);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.09),
-        0 2px 4px rgba(0, 0, 0, 0.35);
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
     white-space: nowrap;
-}
-
-.glass-btn:hover {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 52%),
-        var(--surface-3);
-    border-color: rgba(255, 255, 255, 0.18);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.12),
-        0 6px 14px -8px rgba(0, 0, 0, 0.8);
-}
-
-.glass-btn:active {
-    background: var(--surface-hover);
-    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-.glass-btn.primary {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(180deg, #8e80ff 0%, #6a58f5 100%);
-    border-color: rgba(160, 148, 255, 0.75);
-    color: #fff;
-    text-shadow: 0 1px 2px rgba(28, 18, 90, 0.5);
-    box-shadow: var(--glow-accent);
-}
-
-.glass-btn.primary:hover {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%),
-        linear-gradient(180deg, #9c8fff 0%, #7968ff 100%);
-    border-color: rgba(186, 176, 255, 0.9);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.34),
-        0 10px 26px -10px rgba(123, 108, 255, 0.85);
-}
-
-.glass-btn.primary:active {
-    background: linear-gradient(180deg, #6a58f5 0%, #5a48e2 100%);
-    box-shadow: inset 0 2px 6px rgba(20, 10, 70, 0.5);
 }
 
 .glass-btn.small {
     height: 30px;
     padding: 0 12px;
     font-size: 12px;
-    border-radius: var(--radius-sm);
 }

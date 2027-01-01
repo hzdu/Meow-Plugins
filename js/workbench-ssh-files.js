@@ -10,6 +10,7 @@
 var FILE_EDIT_LIMIT = 4 * 1024 * 1024;      // 与桥接端 read 上限一致
 var FILE_UPLOAD_LIMIT = 256 * 1024 * 1024;
 var FILE_DOWNLOAD_LIMIT = 200 * 1024 * 1024;
+var REMOTE_ARCHIVE_SUFFIX = /\.(?:zip|tar\.gz|tar)$/i;
 
 var FILE_BROWSER_TEMPLATE = [
     '<div class="pane-head files-head" title="拖动标题栏可停靠到上 / 下 / 左 / 右边缘">',
@@ -56,6 +57,7 @@ var FILE_BROWSER_TEMPLATE = [
     '  <button type="button" class="files-context-item files-context-newdir" role="menuitem"><i class="fa-solid fa-folder-plus"></i><span>新建文件夹</span></button>',
     '  <div class="files-context-separator"></div>',
     '  <button type="button" class="files-context-item files-context-edit" role="menuitem"><i class="fa-regular fa-pen-to-square"></i><span>编辑</span><kbd>Ctrl+E</kbd></button>',
+    '  <button type="button" class="files-context-item files-context-extract" role="menuitem"><i class="fa-solid fa-file-zipper"></i><span>解压</span></button>',
     '  <button type="button" class="files-context-item files-context-copy" role="menuitem"><i class="fa-regular fa-copy"></i><span>复制</span><kbd>Ctrl+C</kbd></button>',
     '  <button type="button" class="files-context-item files-context-cut" role="menuitem"><i class="fa-solid fa-scissors"></i><span>剪切 / 移动</span><kbd>Ctrl+X</kbd></button>',
     '  <button type="button" class="files-context-item files-context-paste" role="menuitem"><i class="fa-regular fa-paste"></i><span>粘贴到此处</span><kbd>Ctrl+V</kbd></button>',
@@ -130,6 +132,8 @@ var fileWindowZ = 60;
 var fileTransferSeq = 0;
 var fileClipboard = null;
 var activeFileDrag = null;
+var extractingArchives = new Set();
+var deletingRemotePaths = new Set();
 var remoteFavoritesWindow = {
     root: null,
     els: {},
@@ -654,9 +658,20 @@ function hideFileContextMenu(browser) {
     if (browser && browser.els && browser.els.contextMenu) browser.els.contextMenu.classList.add('hidden');
 }
 
+function isRemoteArchive(entry) {
+    return entry && entry.type === 'file' && validateRemoteEntryName(entry.name) &&
+        REMOTE_ARCHIVE_SUFFIX.test(entry.name);
+}
+
+function remoteEntryKey(session, dir, entry) {
+    return session.id + ':' + filePathJoin(dir, entry.name);
+}
+
 function updateFileContextMenu(browser) {
     if (!browser || !browser.els.contextMenu) return;
-    var selectedCount = selectedFileEntries(browser).length;
+    var selected = selectedFileEntries(browser);
+    var selectedCount = selected.length;
+    var single = selectedCount === 1 ? selected[0] : null;
     var session = browserSession(browser);
     var sourceSession = fileClipboard && findSession(fileClipboard.sessionId);
     var canPaste = !!(fileClipboard && fileClipboard.items.length && sourceSession &&
@@ -665,6 +680,7 @@ function updateFileContextMenu(browser) {
     var cut = browser.els.contextCut;
     var paste = browser.els.contextPaste;
     var edit = browser.els.contextEdit;
+    var extract = browser.els.contextExtract;
     var remove = browser.els.contextDelete;
     var canCreate = !!(session && browser.path);
     if (browser.els.contextNewFile) browser.els.contextNewFile.disabled = !canCreate;
@@ -685,13 +701,21 @@ function updateFileContextMenu(browser) {
             ? '源 SSH 会话需要保持连接' : '剪贴板为空';
     }
     if (edit) {
-        var editEntry = selectedCount === 1 ? selectedFileEntries(browser)[0] : null;
-        var canEdit = !!(editEntry && editEntry.type !== 'dir' && session);
+        var canEdit = !!(single && single.type !== 'dir' && session);
         edit.disabled = !canEdit;
         edit.title = canEdit ? '在线编辑（Ctrl+E）' : '请选择一个文件';
     }
+    if (extract) {
+        var supported = canCreate && isRemoteArchive(single);
+        var pending = supported && extractingArchives.has(remoteEntryKey(session, browser.path, single));
+        extract.disabled = !supported || pending;
+        extract.title = pending ? '正在解压，请稍候' : extract.disabled
+            ? '请选择一个 .zip、.tar.gz 或 .tar 文件' : '解压到当前目录或新文件夹';
+    }
     if (remove) {
-        remove.disabled = !selectedCount || !session;
+        remove.disabled = !selectedCount || !session || selected.some(function (entry) {
+            return deletingRemotePaths.has(remoteEntryKey(session, browser.path, entry));
+        });
         remove.querySelector('span').textContent = '删除' + (selectedCount ? ' (' + selectedCount + ')' : '');
     }
 }
@@ -707,6 +731,89 @@ function editSelectedRemoteFile(browser) {
         return;
     }
     openEditor(browser, selected[0]);
+}
+
+function extractSelectedRemoteFile(browser) {
+    var session = browserSession(browser);
+    var selected = selectedFileEntries(browser);
+    var dir = browser.path;
+    if (!session || !dir || selected.length !== 1 || !isRemoteArchive(selected[0])) return;
+    var key = remoteEntryKey(session, dir, selected[0]);
+    if (extractingArchives.has(key)) return;
+    var real = session.real;
+    var archive = selected[0].name;
+
+    function sameDirectory() {
+        return !browser.disposed && browserSession(browser) === session && session.real === real && browser.path === dir;
+    }
+
+    function extract(name) {
+        if (!sameDirectory()) {
+            toast('远程目录或会话已切换，请重新选择压缩包', 'info');
+            return;
+        }
+        if (extractingArchives.has(key)) return;
+        extractingArchives.add(key);
+        setBrowserStatus(browser, '正在解压 ' + archive + '…', false, true);
+        real.sftpExtract(filePathJoin(dir, archive), name).then(function (result) {
+            if (typeof result.fileCount === 'number') {
+                toast('已解压 ' + result.fileCount + ' 个文件到 ' + result.path, 'success');
+            } else if (/\.zip$/i.test(archive)) {
+                toast('旧版桥接已执行解压，但未核对 ZIP 内容。请更新并重启 SSH 桥接。', 'info');
+            } else {
+                toast('已解压到 ' + result.path, 'success');
+            }
+            refreshFileBrowsersForPaths(session.id, [result.path], true);
+        }).catch(function (err) {
+            var message = '解压失败：' + err.message;
+            if (sameDirectory()) setBrowserStatus(browser, message, true);
+            toast(message, 'error');
+        }).finally(function () {
+            extractingArchives.delete(key);
+            fileBrowsers.forEach(updateFileContextMenu);
+        });
+    }
+
+    confirmDialog({
+        title: '解压远程文件',
+        message: '是否将「' + archive + '」直接解压到当前目录？同名文件将被覆盖，同名文件夹将合并。',
+        type: 'info',
+        confirmText: '是，直接解压',
+        cancelText: '否，新建文件夹',
+        defaultConfirm: true,
+        distinguishDismiss: true
+    }).then(function (direct) {
+        if (direct === true) extract();
+        else if (direct === false && sameDirectory()) promptRemoteExtractFolder(browser, archive, extract);
+    });
+}
+
+function promptRemoteExtractFolder(browser, archive, onConfirm) {
+    var stem = archive.replace(REMOTE_ARCHIVE_SUFFIX, '').trim();
+    if (!validateRemoteEntryName(stem)) stem = '解压文件';
+    var existing = new Set(browser.entries.map(function (entry) { return entry.name; }));
+    var suggestion = stem;
+    for (var i = 2; existing.has(suggestion); i++) suggestion = stem + ' (' + i + ')';
+
+    openPrompt({
+        title: '解压远程文件',
+        label: '新文件夹名称',
+        value: suggestion,
+        maxLength: 255,
+        hint: '将 ' + archive + ' 解压到当前目录下的新文件夹，保留原压缩包。',
+        validator: function (name) {
+            if (!validateRemoteEntryName(name)) {
+                toast('请输入有效的文件夹名称，不能包含斜杠', 'error');
+                return false;
+            }
+            if (existing.has(name)) {
+                toast('同名文件或文件夹已存在，请换一个名称', 'error');
+                return false;
+            }
+            return true;
+        },
+        onConfirm: onConfirm
+    });
 }
 
 function openFileContextMenu(browser, event) {
@@ -864,20 +971,22 @@ function copyRemoteTree(sourceSession, targetSession, sourcePath, targetPath, ty
         return chain;
     }).catch(function (err) {
         if (!created) throw err;
-        return targetSession.real.sftpRemove(targetPath).catch(function () {}).then(function () { throw err; });
+        return targetSession.real.sftpRemove(targetPath, 'dir').catch(function () {}).then(function () { throw err; });
     });
 }
 
-function refreshFileBrowsersForPaths(sessionId, paths) {
+function refreshFileBrowsersForPaths(sessionId, paths, includeChildren) {
     var activeSession = getActiveSession();
     fileBrowsers.slice().forEach(function (browser) {
-        if (browser.disposed || !browser.path) return;
+        // 后台操作完成时，不能用旧路径打断用户正在进行的目录切换。
+        if (browser.disposed || browser.loading || !browser.path) return;
         var browserSessionId = browser.docked
             ? (activeSession && activeSession.id)
             : browser.sessionId;
         if (browserSessionId !== sessionId) return;
         var affected = paths.some(function (path) {
-            return browser.path === filePathParent(path) || browser.path === path;
+            return browser.path === filePathParent(path) || browser.path === path ||
+                (includeChildren && remotePathContains(path, browser.path));
         });
         if (affected) loadBrowserDir(browser, browser.path, { noFallback: true, quiet: true });
     });
@@ -979,7 +1088,7 @@ function transferRemoteItems(items, sourceSessionId, targetBrowser, mode, target
                 }
                 return copyRemoteTree(sourceSession, session, item.path, destination, item.type, 0, item.size).then(function () {
                     if (mode !== 'move') return;
-                    return sourceSession.real.sftpRemove(item.path).catch(function (err) {
+                    return sourceSession.real.sftpRemove(item.path, item.type).catch(function (err) {
                         var message = err && err.message || '未知错误';
                         throw new Error('目标副本已保留；源端删除失败（源目录可能已部分删除）：' + message);
                     });
@@ -1030,48 +1139,85 @@ function pasteRemoteItems(browser) {
         fileClipboard.mode === 'cut' ? 'move' : 'copy');
 }
 
-function deleteSelectedFileEntries(browser) {
+async function deleteSelectedFileEntries(browser, singleEntry) {
     var session = browserSession(browser);
-    var selected = selectedFileEntries(browser);
-    if (!session || !selected.length) return;
-    var targets = selected.map(function (entry) {
-        return { name: entry.name, path: filePathJoin(browser.path, entry.name), type: entry.type };
-    }).filter(function (item) { return item.path !== '/' && validateRemoteEntryName(item.name); });
+    var dir = browser.path;
+    var selected = singleEntry ? [singleEntry] : selectedFileEntries(browser);
+    if (!session || !dir || !selected.length) return;
+    var real = session.real;
+    var targets = selected.filter(function (entry) {
+        return validateRemoteEntryName(entry.name);
+    }).map(function (entry) {
+        return {
+            name: entry.name,
+            path: filePathJoin(dir, entry.name),
+            type: entry.type,
+            key: remoteEntryKey(session, dir, entry)
+        };
+    });
     if (!targets.length) return;
 
+    function sameDirectory() {
+        return !browser.disposed && browserSession(browser) === session && session.real === real && browser.path === dir;
+    }
+    function pending() {
+        return targets.some(function (item) { return deletingRemotePaths.has(item.key); });
+    }
+    if (pending()) return;
     var dirs = targets.filter(function (item) { return item.type === 'dir'; }).length;
-    confirmDialog({
+    var description = targets.length === 1 ? '「' + targets[0].path + '」' : targets.length + ' 项';
+    var ok = await confirmDialog({
         title: '删除选中的远程项目',
-        message: '确定删除 ' + targets.length + ' 项吗？' +
-            (dirs ? '其中 ' + dirs + ' 个目录会连同全部内容递归删除。' : '') + '此操作不可撤销。',
+        message: '确定删除' + description + '吗？' +
+            (dirs ? '所选目录及其全部内容都会被删除。' : '') + '此操作不可撤销。',
         type: 'danger',
         confirmText: '删除'
-    }).then(function (ok) {
-        if (!ok) return;
-        var succeeded = [];
-        var failures = [];
-        var chain = Promise.resolve();
-        targets.forEach(function (item) {
-            chain = chain.then(function () {
-                return session.real.sftpRemove(item.path).then(function () {
-                    succeeded.push(item);
-                }).catch(function (err) {
-                    failures.push({ item: item, message: err && err.message || '未知错误' });
-                });
-            });
-        });
-        chain.then(function () {
-            if (fileEditor.kind === 'remote' && fileEditor.sessionId === session.id && succeeded.some(function (item) {
-                return fileEditor.path === item.path || remotePathContains(item.path, fileEditor.path);
-            })) {
-                closeModal('ssh-file-editor-modal');
-                resetEditor();
-            }
-            refreshFileBrowsersForPaths(session.id, targets.map(function (item) { return item.path; }));
-            if (failures.length) toast('已删除 ' + succeeded.length + ' 项，失败 ' + failures.length + ' 项：' + failures[0].message, 'error');
-            else toast('已删除 ' + succeeded.length + ' 项', 'success');
-        });
     });
+    if (!ok || pending()) return;
+    if (!sameDirectory()) {
+        toast('远程目录或会话已切换，请重新选择要删除的项目', 'info');
+        return;
+    }
+
+    var succeeded = [];
+    var failures = [];
+    var started = Date.now();
+    var index = 0;
+    function showProgress() {
+        if (!sameDirectory() || browser.loading) return;
+        var seconds = Math.floor((Date.now() - started) / 1000);
+        setBrowserStatus(browser, '正在删除 ' + (index + 1) + '/' + targets.length +
+            (seconds ? ' · ' + seconds + ' 秒' : '') + ' · ' + targets[index].name + '…', false, true);
+    }
+    targets.forEach(function (item) { deletingRemotePaths.add(item.key); });
+    var timer = setInterval(showProgress, 1000);
+    try {
+        for (; index < targets.length; index++) {
+            var item = targets[index];
+            showProgress();
+            try {
+                await real.sftpRemove(item.path, item.type);
+                succeeded.push(item);
+            } catch (err) {
+                failures.push(item.name + '：' + (err && err.message || '未知错误'));
+            }
+        }
+    } finally {
+        clearInterval(timer);
+        targets.forEach(function (item) { deletingRemotePaths.delete(item.key); });
+        fileBrowsers.forEach(updateFileContextMenu);
+    }
+    if (fileEditor.kind === 'remote' && fileEditor.sessionId === session.id && succeeded.some(function (item) {
+        return remotePathContains(item.path, fileEditor.path);
+    })) {
+        closeModal('ssh-file-editor-modal');
+        resetEditor();
+    }
+    var message = '已删除 ' + succeeded.length + ' 项';
+    if (failures.length) message += '，失败 ' + failures.length + ' 项：' + failures[0];
+    if (sameDirectory()) setBrowserStatus(browser, message, !!failures.length);
+    toast(message, failures.length ? 'error' : 'success');
+    if (succeeded.length) refreshFileBrowsersForPaths(session.id, targets.map(function (item) { return item.path; }));
 }
 
 function isPendingTransfer(transfer) {
@@ -1138,6 +1284,7 @@ function mountFileBrowser(browser, container) {
         contextNewFile: body.querySelector('.files-context-newfile'),
         contextNewDir: body.querySelector('.files-context-newdir'),
         contextEdit: body.querySelector('.files-context-edit'),
+        contextExtract: body.querySelector('.files-context-extract'),
         contextCopy: body.querySelector('.files-context-copy'),
         contextCut: body.querySelector('.files-context-cut'),
         contextPaste: body.querySelector('.files-context-paste'),
@@ -1161,9 +1308,8 @@ function mountFileBrowser(browser, container) {
     };
     if (browser.els.contextMenu) document.body.appendChild(browser.els.contextMenu);
     if (browser.els.list) {
-        browser.els.list.tabIndex = 0;
         browser.els.list.title = 'Ctrl/⌘ 点击多选，Shift 点击范围选择；拖动空白处框选，按住 Alt 可从项目上开始框选；' +
-            '拖动选中项可移动；Ctrl+E 编辑选中文件；右键可新建 / 编辑 / 复制 / 移动 / 删除';
+            '拖动选中项可移动；Ctrl+E 编辑选中文件；右键可新建 / 编辑 / 解压 / 复制 / 移动 / 删除';
     }
 
     if (browser.els.head) {
@@ -1192,6 +1338,110 @@ function renderBrowserTitle(browser) {
     }
     browser.els.title.textContent = label;
     browser.els.title.title = label;
+}
+
+// 普通拖动文件行用于上传或移动，按住 Alt 时才从行上开始框选。
+function bindFileMarquee(browser, applySelection) {
+    var list = browser.els.list;
+    var suppressRowClick = false;
+    list.tabIndex = 0;
+    // 在起始行松开鼠标也会触发 click，避免再次切换选中状态。
+    list.addEventListener('click', function (event) {
+        if (suppressRowClick && event.detail) event.stopPropagation();
+    }, true);
+    list.addEventListener('mousedown', function (event) {
+        if (event.button !== 0) return;
+        suppressRowClick = false;
+        if (event.target.closest('button, input, select, textarea')) return;
+        var row = event.target.closest('.file-row');
+        if (row && !event.altKey) return;
+
+        var rect = list.getBoundingClientRect();
+        var originX = rect.left + list.clientLeft;
+        var originY = rect.top + list.clientTop;
+        // 保留滚动条的原生拖动。
+        if (event.clientX >= originX + list.clientWidth || event.clientY >= originY + list.clientHeight) return;
+        event.preventDefault();
+        list.focus({ preventScroll: true });
+
+        var additive = event.ctrlKey || event.metaKey;
+        var base = additive ? browser.selectedNames.slice() : [];
+        var startX = event.clientX - originX + list.scrollLeft;
+        var startY = event.clientY - originY + list.scrollTop;
+        var marquee = document.createElement('div');
+        marquee.className = 'files-marquee';
+        var rows;
+        var pointer = event;
+
+        function update() {
+            var x = Math.max(0, Math.min(list.clientWidth, pointer.clientX - originX)) + list.scrollLeft;
+            var y = Math.max(0, Math.min(list.clientHeight, pointer.clientY - originY)) + list.scrollTop;
+            var width = Math.abs(x - startX);
+            var height = Math.abs(y - startY);
+            if (!rows) {
+                if (width + height <= 3) return;
+                suppressRowClick = !!row;
+                // 记录相对列表内容的坐标，滚动时无需逐行重新测量。
+                rows = Array.from(list.querySelectorAll('.file-row'), function (item) {
+                    var left = item.offsetLeft;
+                    var top = item.offsetTop;
+                    return {
+                        name: item.dataset.name,
+                        left: left, right: left + item.offsetWidth,
+                        top: top, bottom: top + item.offsetHeight
+                    };
+                });
+                list.appendChild(marquee);
+            }
+            if (!marquee.isConnected) return finish();
+
+            var left = Math.min(startX, x);
+            var top = Math.min(startY, y);
+            var names = new Set(base);
+            rows.forEach(function (item) {
+                if (item.right >= left && item.left <= left + width &&
+                    item.bottom >= top && item.top <= top + height) names.add(item.name);
+            });
+            marquee.style.left = left + 'px';
+            marquee.style.top = top + 'px';
+            marquee.style.width = width + 'px';
+            marquee.style.height = height + 'px';
+            var next = Array.from(names);
+            if (next.length !== browser.selectedNames.length ||
+                next.some(function (name, i) { return name !== browser.selectedNames[i]; })) {
+                applySelection(next);
+            }
+        }
+
+        function onMove(e) {
+            pointer = e;
+            update();
+        }
+
+        function finish() {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            window.removeEventListener('blur', finish);
+            list.removeEventListener('scroll', update);
+            list.removeEventListener('keydown', onKey);
+            marquee.remove();
+        }
+
+        function onUp() {
+            finish();
+            if (!rows && !row && !additive) applySelection([]);
+        }
+
+        function onKey(e) {
+            if (e.key === 'Escape') finish();
+        }
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+        window.addEventListener('blur', finish);
+        list.addEventListener('scroll', update);
+        list.addEventListener('keydown', onKey);
+    });
 }
 
 function bindFileBrowser(browser) {
@@ -1280,6 +1530,10 @@ function bindFileBrowser(browser) {
     if (els.contextEdit) els.contextEdit.addEventListener('click', function () {
         hideFileContextMenu(browser);
         editSelectedRemoteFile(browser);
+    });
+    if (els.contextExtract) els.contextExtract.addEventListener('click', function () {
+        hideFileContextMenu(browser);
+        extractSelectedRemoteFile(browser);
     });
     if (els.contextCopy) els.contextCopy.addEventListener('click', function () {
         hideFileContextMenu(browser);
@@ -1444,56 +1698,8 @@ function bindFileBrowser(browser) {
     }
 
     if (els.list) {
-        els.list.addEventListener('mousedown', function (e) {
-            var rowTarget = e.target.closest ? e.target.closest('.file-row') : null;
-            if (e.button !== 0 || (e.target.closest && e.target.closest('button')) || (rowTarget && !e.altKey)) return;
-            if (!rowTarget) els.list.focus();
-            var rect = els.list.getBoundingClientRect();
-            var startX = e.clientX;
-            var startY = e.clientY;
-            var moved = false;
-            var base = e.ctrlKey || e.metaKey ? browser.selectedNames.slice() : [];
-            var marquee = document.createElement('div');
-            marquee.className = 'files-marquee';
-            els.list.appendChild(marquee);
-
-            function onMove(moveEvent) {
-                var dx = moveEvent.clientX - startX;
-                var dy = moveEvent.clientY - startY;
-                if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-                var left = Math.min(startX, moveEvent.clientX);
-                var top = Math.min(startY, moveEvent.clientY);
-                var width = Math.abs(dx);
-                var height = Math.abs(dy);
-                marquee.style.left = (left - rect.left + els.list.scrollLeft) + 'px';
-                marquee.style.top = (top - rect.top + els.list.scrollTop) + 'px';
-                marquee.style.width = width + 'px';
-                marquee.style.height = height + 'px';
-                if (!moved) return;
-
-                var names = base.slice();
-                var boxLeft = Math.min(startX, moveEvent.clientX);
-                var boxRight = Math.max(startX, moveEvent.clientX);
-                var boxTop = Math.min(startY, moveEvent.clientY);
-                var boxBottom = Math.max(startY, moveEvent.clientY);
-                Array.prototype.forEach.call(els.list.querySelectorAll('.file-row'), function (row) {
-                    var rowRect = row.getBoundingClientRect();
-                    if (rowRect.right >= boxLeft && rowRect.left <= boxRight &&
-                        rowRect.bottom >= boxTop && rowRect.top <= boxBottom) names.push(row.dataset.name);
-                });
-                setFileSelection(browser, names, names.length ? names[names.length - 1] : browser.selectionAnchor);
-            }
-
-            function onUp() {
-                document.removeEventListener('mousemove', onMove);
-                document.removeEventListener('mouseup', onUp);
-                if (marquee.parentNode) marquee.parentNode.removeChild(marquee);
-                if (!moved && !e.ctrlKey && !e.metaKey) setFileSelection(browser, [], '');
-            }
-
-            document.addEventListener('mousemove', onMove);
-            document.addEventListener('mouseup', onUp);
-            e.preventDefault();
+        bindFileMarquee(browser, function (names) {
+            setFileSelection(browser, names, names[names.length - 1] || '');
         });
 
         els.list.addEventListener('dragstart', function (e) {
@@ -1641,12 +1847,13 @@ function bindFileBrowser(browser) {
     }
 }
 
-function setBrowserStatus(browser, text, isError) {
+function setBrowserStatus(browser, text, isError, busy) {
     var el = browser.els.status;
     if (!el) return;
     el.textContent = text || '—';
     el.title = text || '';
     el.classList.toggle('error', !!isError);
+    el.classList.toggle('busy', !!busy);
 }
 
 function renderFilesPlaceholder(browser, message) {

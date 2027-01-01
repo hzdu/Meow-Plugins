@@ -1176,7 +1176,7 @@
                 <div class="modal-content">
                     <div class="modal-header">
                         <h3>记事本</h3>
-                        <span class="mi close-modal fa-regular fa-xmark" id="close-srv-commands-modal"></span>
+                        <button type="button" class="close-modal srv-nb-icon-btn" id="close-srv-commands-modal" aria-label="关闭记事本">×</button>
                     </div>
                     <div class="modal-body srv-nb-body">
                         <div class="srv-nb-toolbar">
@@ -1202,7 +1202,7 @@
                         </div>
                         <div class="srv-nb-footer">
                             <span id="srv-nb-meta">0 行</span>
-                            <span class="srv-nb-autosave">内容自动保存</span>
+                            <span class="srv-nb-autosave" title="与工作台 SSH 的「侧栏记事本」双向同步">自动保存 · 与工作台同步</span>
                         </div>
                     </div>
                 </div>
@@ -1659,6 +1659,7 @@
     <script defer src="js/vendor/qrcode.js"></script>
     <script defer src="js/modules/sp-qr.js"></script>
     <script defer src="js/modules/sp-tools.js"></script>
+    <script defer src="js/server-notebooks.js"></script>
     <script defer src="js/modules/sp-servers.js"></script>
     <script defer src="js/modules/sp-regcode.js"></script>
     <script defer src="js/modules/sp-2fa.js"></script>

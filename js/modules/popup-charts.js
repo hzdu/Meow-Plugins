@@ -789,15 +789,11 @@ const initChartData = async () => {
         if (Array.isArray(finData)) {
             finData.forEach(item => {
                 const val = parseFloat(item.amount) || 0;
-                if (item.type === 'income') {
+                const flow = getMonthlyFlowType(item);
+                if (flow === 'income') {
                     dailyIncome[i - 1] += val;
                     totalIncome += val;
-                } else if (item.type === 'loan') {
-                    if (!item.fromDepositId) { dailyIncome[i - 1] += val; totalIncome += val; }
-                    /* 借款从固定资产划入不计入收支 */
-                } else if (item.type === 'deposit' || item.type === 'opening') {
-                    /* 存款、期初划入不计入收支 */
-                } else {
+                } else if (flow === 'expense') {
                     dailyExpense[i - 1] += val;
                     totalExpense += val;
                 }
@@ -1889,14 +1885,11 @@ async function streamFinanceCompletion(options) {
     }
 }
 
-// 获取本月财务数据（含备注）并调用 AI 总结
-async function fetchFinanceAISummary(onDelta) {
-    // 1. 读取 AI 配置（未配置时抛出可读提示）
-    const aiConfig = await readFinanceAIConfig();
-
-    // 2. 收集本月财务数据
+// 月报总结和对话共用明细与汇总，保留原始类型并标明不计入收支的记录。
+async function buildMonthlyFinancePrompt() {
     const lastDate = new Date(currYear, currMonth + 1, 0).getDate();
     const allItems = [];
+    let totalIncome = 0, totalExpense = 0;
 
     const allData = await new Promise(r => chrome.storage.sync.get(null, items => r(items || {})));
     for (let d = 1; d <= lastDate; d++) {
@@ -1904,21 +1897,23 @@ async function fetchFinanceAISummary(onDelta) {
         const dayData = allData[dateKey];
         if (Array.isArray(dayData) && dayData.length > 0) {
             dayData.forEach(item => {
-                if (item.amount && parseFloat(item.amount) !== 0) {
+                const amount = parseFloat(item.amount);
+                if (amount) {
+                    const flow = getMonthlyFlowType(item);
+                    if (flow === 'income') totalIncome += amount;
+                    else if (flow === 'expense') totalExpense += amount;
                     allItems.push({
                         id: item.id,
                         date: `${currYear}-${currMonth + 1}-${d}`,
                         type: item.type || 'expense',
-                        amount: parseFloat(item.amount),
+                        amount,
+                        ...(flow === null ? { excludedFromMonthlyTotals: true } : {}),
                         note: item.note || ''
                     });
                 }
             });
         }
     }
-
-    const totalIncome = allItems.filter(i => i.type === 'income' || (i.type === 'loan' && !i.fromDepositId)).reduce((s, i) => s + i.amount, 0);
-    const totalExpense = allItems.filter(i => i.type === 'expense' || i.type === 'repay').reduce((s, i) => s + i.amount, 0);
 
     // 读取固定资产 AI 开关，开启时收集固定资产数据
     let assetsData = null;
@@ -1932,10 +1927,14 @@ async function fetchFinanceAISummary(onDelta) {
     // 收集账本关联数据
     const linksForAI = buildMonthlyFinLinks(allItems, allData);
 
-    // 3. 构造请求（流式输出）
     const lang = window.meowI18n ? (meowI18n.lang || 'zh-CN') : 'zh-CN';
+    return AI_PROMPTS.financeSummary(currYear, currMonth, allItems, totalIncome, totalExpense, lang, assetsData, linksForAI);
+}
 
-    const prompt = AI_PROMPTS.financeSummary(currYear, currMonth, allItems, totalIncome, totalExpense, lang, assetsData, linksForAI);
+// 获取本月财务数据（含备注）并调用 AI 总结
+async function fetchFinanceAISummary(onDelta) {
+    const aiConfig = await readFinanceAIConfig();
+    const prompt = await buildMonthlyFinancePrompt();
 
     return streamFinanceCompletion({
         config: aiConfig,
@@ -1955,45 +1954,7 @@ const financeChatSend = document.getElementById('finance-chart-chat-send');
  * 构建本月财务数据的 system prompt（用于对话）
  */
 async function buildFinanceSystemPrompt() {
-    const lastDate = new Date(currYear, currMonth + 1, 0).getDate();
-    const allItems = [];
-
-    const allData = await new Promise(r => chrome.storage.sync.get(null, items => r(items || {})));
-    for (let d = 1; d <= lastDate; d++) {
-        const dateKey = `fin_${currYear}-${currMonth + 1}-${d}`;
-        const dayData = allData[dateKey];
-        if (Array.isArray(dayData) && dayData.length > 0) {
-            dayData.forEach(item => {
-                if (item.amount && parseFloat(item.amount) !== 0) {
-                    allItems.push({
-                        id: item.id,
-                        date: `${currYear}-${currMonth + 1}-${d}`,
-                        type: item.type || 'expense',
-                        amount: parseFloat(item.amount),
-                        note: item.note || ''
-                    });
-                }
-            });
-        }
-    }
-
-    const totalIncome = allItems.filter(i => i.type === 'income' || (i.type === 'loan' && !i.fromDepositId)).reduce((s, i) => s + i.amount, 0);
-    const totalExpense = allItems.filter(i => i.type === 'expense' || i.type === 'repay').reduce((s, i) => s + i.amount, 0);
-
-    // 固定资产数据
-    let assetsData = null;
-    if (allData['meow_assets_ai_enabled'] === true) {
-        const rawAssets = allData['meow_assets'];
-        if (Array.isArray(rawAssets) && rawAssets.length > 0) {
-            assetsData = rawAssets;
-        }
-    }
-
-    // 收集账本关联数据
-    const linksForAI = buildMonthlyFinLinks(allItems, allData);
-
-    const lang = window.meowI18n ? (meowI18n.lang || 'zh-CN') : 'zh-CN';
-    const prompt = AI_PROMPTS.financeSummary(currYear, currMonth, allItems, totalIncome, totalExpense, lang, assetsData, linksForAI);
+    const prompt = await buildMonthlyFinancePrompt();
     return `你是一个可爱的女朋友助手，正在和用户讨论本月的财务状况。以下是本月收支数据，请基于这些数据回答用户的问题。\n\n${prompt}\n\n请保持可爱、粘人的女朋友口吻，回答简洁有趣。`;
 }
 

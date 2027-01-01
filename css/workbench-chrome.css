@@ -1,153 +1,75 @@
-/* workbench-chrome.css — 工作台框架、品牌区与顶部栏
-   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
-*/
-
-/* ==========================================================================
-   框架
-   ========================================================================== */
-
+/* 工作台顶部栏与分段导航 */
 .app-frame {
     position: relative;
-    z-index: 1;
-    height: 100vh;
-    padding: 14px 16px 16px;
+    height: 100%;
+    padding: 18px 20px 20px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
 }
-
-/* ==========================================================================
-   顶部：品牌 + 分段式 TAB
-   ========================================================================== */
 
 .topbar {
     position: relative;
-    flex: 0 0 auto;
-    height: 64px;
+    flex: none;
+    height: 68px;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 0 16px 0 20px;
+    border: 1px solid var(--border-strong);
+}
+
+.brand,
+.brand-text,
+.topbar-meta,
+.clock-chip {
     display: flex;
     align-items: center;
-    gap: 18px;
-    padding: 0 12px 0 16px;
-    border-radius: var(--radius-xl);
-    background:
-        radial-gradient(120% 170% at 12% -40%, rgba(123, 108, 255, 0.24), transparent 62%),
-        linear-gradient(180deg, rgba(28, 36, 51, 0.96) 0%, rgba(14, 19, 28, 0.98) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    box-shadow:
-        var(--panel-shadow),
-        0 14px 36px -30px rgba(123, 108, 255, 0.9);
-}
-
-/* 顶部高光：一条被柔化的白线 */
-.topbar::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 55%);
-}
-
-/* 底边强化光：紫到青的细断线，作为整页的高光签名 */
-.topbar::after {
-    content: '';
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    bottom: 0;
-    height: 1px;
-    pointer-events: none;
-    background: linear-gradient(90deg,
-        transparent 0%,
-        rgba(123, 108, 255, 0.42) 22%,
-        rgba(79, 214, 230, 0.22) 58%,
-        transparent 94%);
-    opacity: 0.85;
 }
 
 .brand {
-    display: flex;
-    align-items: center;
     gap: 10px;
-    flex: 0 0 auto;
-    min-width: 132px;
 }
 
 .brand-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 37px;
+    height: 37px;
     object-fit: contain;
-    padding: 3px;
-    background:
-        radial-gradient(120% 120% at 30% 0%, rgba(255, 255, 255, 0.3), transparent 55%),
-        linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(123, 108, 255, 0.16));
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.42),
-        0 8px 18px -12px rgba(0, 0, 0, 0.95);
-}
-
-.brand-text {
-    display: flex;
-    flex-direction: column;
-    line-height: 1.1;
+    filter: brightness(0) invert(1) drop-shadow(0 2px 5px #0f134a55);
 }
 
 .brand-name {
-    font-size: 16px;
+    font-size: 20px;
     font-weight: 700;
-    letter-spacing: -0.02em;
-    background: linear-gradient(180deg, #ffffff 20%, #c9c6ff 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    letter-spacing: -0.035em;
 }
 
 .brand-sub {
-    font-size: 10.5px;
-    letter-spacing: 0.16em;
-    color: var(--muted-dim);
-    font-weight: 600;
-    margin-top: 3px;
-    text-transform: uppercase;
+    margin-left: 14px;
+    padding-left: 14px;
+    border-left: 1px solid var(--border-strong);
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.1;
+    letter-spacing: 0.08em;
 }
 
 .glass-tabs {
     position: relative;
-    flex: 0 0 auto;
-    min-width: 0;
     display: flex;
-    align-items: stretch;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 9px;
-    background: linear-gradient(180deg, #0a0e15 0%, #0e131b 100%);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    box-shadow:
-        inset 0 2px 5px rgba(0, 0, 0, 0.55),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--well);
+    box-shadow: inset 0 2px 5px #02092442, 0 1px 0 #ffffff20;
 }
 
 .tab-glider {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
-    left: 0;
-    width: 0;
-    border-radius: var(--radius-sm);
+    inset: 4px auto 4px 0;
     opacity: 0;
-    background: linear-gradient(180deg, #8e80ff 0%, #6a58f5 55%, #5c49ea 100%);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.38),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.25),
-        0 6px 16px -6px rgba(106, 88, 245, 0.8);
-    transition:
-        transform 0.24s var(--ease-out),
-        width 0.24s var(--ease-out),
-        opacity 0.14s ease;
     pointer-events: none;
-    z-index: 0;
+    transition: transform 0.32s var(--ease-out), width 0.32s var(--ease-out), opacity 0.14s;
 }
 
 .glass-tabs.ready .tab-glider {
@@ -156,62 +78,39 @@
 
 .glass-tab {
     position: relative;
-    z-index: 1;
-    flex: 0 0 auto;
-    min-width: 0;
-    height: 40px;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    padding: 0 16px;
+    gap: 9px;
+    height: 36px;
+    min-width: 106px;
+    padding: 0 18px;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: inherit;
     background: transparent;
-    color: var(--muted);
-    font-size: 13.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: color 0.16s ease, background-color 0.16s ease;
-    white-space: nowrap;
-}
-
-.glass-tab i {
     font-size: 14px;
-    opacity: 0.9;
-}
-
-.glass-tab span {
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    color: var(--muted);
+    transition: color 0.18s, background-color 0.18s;
 }
 
 .glass-tab:hover {
-    color: var(--ink);
-    background: var(--surface-3);
+    color: white;
+    background: var(--surface-2);
 }
 
 .glass-tab.active {
-    color: #fff;
-    text-shadow: 0 1px 10px rgba(123, 108, 255, 0.45);
-}
-
-.glass-tab.active:hover {
+    color: white;
     background: transparent;
 }
 
-/* JS 未就绪时的兜底 */
+.tab-glider,
 .glass-tabs:not(.ready) .glass-tab.active {
-    background: linear-gradient(180deg, #8e80ff 0%, #6a58f5 100%);
-    box-shadow: var(--glow-accent);
-}
-
-.glass-tab:active {
-    background: var(--surface-hover);
-}
-
-.glass-tab.active:active {
-    background: transparent;
+    border-radius: inherit;
+    background: var(--selected-glass);
+    box-shadow: var(--selected-shadow);
 }
 
 .glass-tab:focus-visible,
@@ -219,47 +118,39 @@
 .icon-ghost:focus-visible,
 .glass-btn:focus-visible,
 .close-btn:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-hover);
     outline-offset: 2px;
 }
 
 .topbar-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 0 0 auto;
-    margin-left: auto;
+    gap: 14px;
+    justify-self: end;
 }
 
 .clock-chip {
-    padding: 7px 11px;
-    border-radius: var(--radius-sm);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    background: var(--well);
+    gap: 8px;
     color: var(--ink-soft);
-    font-family: var(--font-mono);
-    font-size: 12px;
-    letter-spacing: 0.4px;
+    font-size: 14px;
     font-variant-numeric: tabular-nums;
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+    letter-spacing: 0.045em;
+    font-weight: 500;
 }
 
 .close-btn {
     width: 34px;
     height: 34px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-sm);
-    color: var(--muted);
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--ink);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    box-shadow: var(--hairline);
     text-decoration: none;
-    font-size: 15px;
-    border: 1px solid transparent;
-    transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+    transition: background-color 0.16s, border-color 0.16s;
 }
 
 .close-btn:hover {
-    color: #fff;
-    background: var(--danger-soft);
-    border-color: rgba(239, 83, 80, 0.45);
+    background: #f8546470;
+    border-color: #ffb8be99;
 }

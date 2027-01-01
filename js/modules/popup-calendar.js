@@ -108,7 +108,15 @@ const _getBalanceMode = (allData, y, m) => {
     return Object.prototype.hasOwnProperty.call(allData, `fin_bal_${y}-${m}`) ? 'manual' : 'auto';
 };
 
-// 某月收支净额（存款、期初划入、从存款划入的借款属于内部划转，不计入）
+// 本月收支、跨月结转和月报共用。直接存入固定资产的收入只在当天账本中计入收入。
+const getMonthlyFlowType = (item) => {
+    if (item.type === 'income') return item.toDepositId ? null : 'income';
+    if (item.type === 'loan') return item.fromDepositId ? null : 'income';
+    if (item.type === 'deposit' || item.type === 'opening') return null;
+    return 'expense';
+};
+
+// 某月收支净额
 const _getMonthNet = (allData, y, m) => {
     let net = 0;
     const prefix = `fin_${y}-${m}-`;
@@ -119,15 +127,9 @@ const _getMonthNet = (allData, y, m) => {
         records.forEach(item => {
             if (!item) return;
             const val = parseFloat(item.amount) || 0;
-            if (item.type === 'loan') {
-                if (!item.fromDepositId) net += val;
-            } else if (item.type === 'income') {
-                net += val;
-            } else if (item.type === 'deposit' || item.type === 'opening') {
-                /* 存款、期初划入不计入收支 */
-            } else {
-                net -= val;
-            }
+            const flow = getMonthlyFlowType(item);
+            if (flow === 'income') net += val;
+            else if (flow === 'expense') net -= val;
         });
     });
     return net;
@@ -319,12 +321,11 @@ const renderCalendar = async () => {
             let dayInc = 0, dayExp = 0;
             finData.forEach(item => {
                 const val = parseFloat(item.amount) || 0;
-                if (item.type === 'loan') {
-                    // 借款从固定资产划入时不计入收支（内部划转），外部借款计入收入
-                    if (!item.fromDepositId) { dayInc += val; monthTotalIncome += val; }
-                } else if (item.type === 'income') { dayInc += val; monthTotalIncome += val; } 
-                else if (item.type === 'deposit' || item.type === 'opening') { /* 存款/期初划入不计入收支 */ }
-                else { dayExp += val; monthTotalExpense += val; }
+                const flow = getMonthlyFlowType(item);
+                // 日期标记按当天账本着色，月度汇总只计算未存入固定资产的收入。
+                if (item.type === 'income' || flow === 'income') dayInc += val;
+                if (flow === 'income') monthTotalIncome += val;
+                else if (flow === 'expense') { dayExp += val; monthTotalExpense += val; }
             });
             let finClass = "";
             if (dayInc > dayExp) finClass = "fin-tag-green"; 

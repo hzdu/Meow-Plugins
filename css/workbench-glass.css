@@ -1,120 +1,181 @@
-/* workbench-glass.css — 透明磨砂玻璃基础视觉层
-   此文件由 workbench.css 拆分而来，保持原有选择器与加载顺序。
-*/
-
-/* ==========================================================================
-   工作台：扁平透明磨砂玻璃
-   ========================================================================== */
-
+/* 主面板、浮窗和控件共用一套玻璃材质。 */
 :root {
-    --surface-1: rgba(31, 43, 62, 0.78);
-    --surface-1-solid: rgba(33, 46, 66, 0.94);
-    --surface-2: rgba(40, 54, 77, 0.76);
-    --surface-2-solid: rgba(44, 60, 84, 0.94);
-    --surface-3: rgba(52, 69, 96, 0.78);
-    --surface-3-solid: rgba(56, 74, 102, 0.95);
-    --surface-hover: rgba(69, 87, 117, 0.84);
-    --surface-hover-solid: rgba(74, 92, 121, 0.96);
-    --well: rgba(16, 24, 37, 0.72);
-    --border: rgba(226, 236, 255, 0.17);
-    --border-strong: rgba(226, 236, 255, 0.27);
-    --sheen: none;
-    --hairline: none;
-    --panel-shadow: none;
-    --elev-shadow: none;
-    --glow-accent: none;
-    --glass-bg: rgba(16, 22, 32, 0.58);
-    --glass-bg-strong: rgba(19, 26, 37, 0.78);
-    --glass-shadow: none;
+    --glass-filter: blur(16px) saturate(128%);
+    --glass-tint: rgba(10, 21, 52, 0.42);
+    --floating-tint: rgba(16, 28, 59, 0.84);
+    --hairline: inset 0 1px 0 #ffffff1f;
+    --panel-shadow:
+        inset 0 1px 1px #ffffff30, inset 0 -1px 1px #bddcff1a,
+        inset 0 0 14px #a6cdff0e, 0 10px 30px -12px #030b2759;
+    --elev-shadow: var(--panel-shadow), 0 20px 64px -16px #000928a6;
+    --selected-glass:
+        linear-gradient(165deg, #dee9ff4d, transparent 54%, #94daff26),
+        linear-gradient(105deg, #828aff80, #68adff52);
+    --selected-shadow:
+        inset 0 0 0 1px #e6f1ff4d, inset 0 1px 1px #ffffff91,
+        inset 0 -2px 5px #8dcaff33, 0 3px 9px #080e3838;
+    --glow-accent: inset 0 1px 1px white, inset 0 -2px 5px #709cff70,
+        0 4px 16px #2338a04d, 0 0 24px #86cbff26;
 }
 
-body {
-    background:
-        radial-gradient(1000px 700px at 8% 0%, rgba(139, 124, 255, 0.23), transparent 66%),
-        radial-gradient(900px 620px at 100% 8%, rgba(98, 220, 232, 0.14), transparent 64%),
-        linear-gradient(145deg, #182438 0%, #121c2b 55%, #1a2738 100%);
-}
-
-body::before,
-body::after {
-    display: none;
-}
-
+/* 只对容器模糊一次，内层控件用透色和内阴影区分深浅。 */
 .topbar,
 .glass-card,
-.calendar-toolbar,
-.calendar-panel,
+.ssh-activitybar,
+.ssh-dock-rail,
 .fin-sheet,
+.ssh-floating-panel,
+.files-window,
+.local-favorites-window,
 .modal-content,
-.meow-confirm-dialog {
-    background: rgba(29, 41, 60, 0.76);
-    border-color: var(--border);
-    box-shadow: none;
-    -webkit-backdrop-filter: blur(22px) saturate(135%);
-    backdrop-filter: blur(22px) saturate(135%);
+body .meow-confirm-dialog {
+    border-radius: var(--radius-xl);
+    border-color: var(--border-strong);
+    background:
+        linear-gradient(122deg, #f0f6ff17, transparent 32%, transparent 72%, #a3dcff0d),
+        var(--glass-tint);
+    box-shadow: var(--panel-shadow);
+    backdrop-filter: var(--glass-filter);
 }
 
-.topbar {
-    border-radius: var(--radius-lg);
-}
-
+/* 斜向高光只落在玻璃边缘，避免浅色蒙层覆盖文字和终端。 */
 .topbar::before,
-.topbar::after,
-.glass-card::before {
-    display: none;
+.glass-card::before,
+.ssh-activitybar::before,
+.ssh-dock-rail::before,
+.modal-content::before,
+.fin-sheet::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    pointer-events: none;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: linear-gradient(135deg,
+        #ffffffcc, #e7f3ff26 17%, transparent 34%, #bddcff50 48%,
+        transparent 65%, #b7eaff24 82%, #d7fcffb3);
+    mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+    mask-composite: exclude;
 }
 
-.glass-tabs {
-    background: rgba(17, 25, 39, 0.76);
-    border-color: rgba(226, 236, 255, 0.15);
-    box-shadow: none;
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+.fin-sheet,
+.ssh-floating-panel,
+.files-window,
+.local-favorites-window,
+.modal-content,
+body .meow-confirm-dialog {
+    --glass-tint: var(--floating-tint);
+    box-shadow: var(--elev-shadow);
 }
 
-.tab-glider,
-.glass-tab.active,
-.glass-btn.primary,
-.btn-save {
-    box-shadow: none;
+.files-context-menu,
+.terminal-tab-menu:popover-open,
+.files-path-menu,
+.glass-toast,
+.srv-group-actions,
+.srv-actions,
+.cmd-actions {
+    background: var(--floating-tint);
+    backdrop-filter: var(--glass-filter);
 }
 
-.glass-card,
-.calendar-toolbar,
-.calendar-panel,
-.modal-content {
-    border-radius: var(--radius-lg);
+.modal-overlay,
+body .meow-confirm-overlay {
+    background: rgba(3, 8, 28, 0.42);
+    backdrop-filter: blur(9px);
 }
 
-.fin-sheet {
-    background: rgba(27, 38, 56, 0.88);
+.modal-header,
+.fin-sheet-head {
+    border-color: var(--border);
+    background: var(--surface-2);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
 }
 
-.meow-confirm-dialog {
-    background: rgba(29, 41, 60, 0.9);
+.modal-footer {
+    background: #050d232b;
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+}
+
+.search-box,
+.month-plan,
+.glass-input,
+#task-edit-input {
+    background-color: var(--well);
+    border-color: var(--border);
+    box-shadow: inset 0 2px 6px #00062326, 0 1px 0 #ffffff14;
+}
+
+.search-box:focus-within,
+.month-plan:focus-within,
+.glass-input:focus,
+#task-edit-input:focus {
+    border-color: var(--accent-line);
+    box-shadow: 0 0 0 3px var(--accent-soft), inset 0 1px 4px #00062338;
 }
 
 .glass-btn,
-.icon-btn,
-.icon-ghost,
-.close-btn {
-    box-shadow: none;
+.btn-cancel,
+.btn-save {
+    border-radius: 999px;
+}
+
+.glass-btn,
+.btn-cancel {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+    box-shadow: var(--hairline);
 }
 
 .glass-btn:hover,
-.icon-btn:hover,
-.icon-ghost:hover {
-    box-shadow: none;
+.btn-cancel:hover {
+    background: var(--surface-3);
+    border-color: #e8f4ff7a;
+    box-shadow: var(--hairline);
 }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .topbar,
-    .glass-card,
-    .calendar-toolbar,
-    .calendar-panel,
-    .fin-sheet,
-    .modal-content,
-    .meow-confirm-dialog {
-        background: rgba(29, 41, 60, 0.97);
+.glass-btn:active,
+.btn-cancel:active {
+    background: var(--surface-hover);
+    box-shadow: inset 0 2px 5px #030c2938;
+}
+
+.glass-btn.primary,
+.btn-save {
+    background: linear-gradient(160deg, #f0f7ff, #b6d6ff 58%, #a5e8ff);
+    color: #102756;
+    border-color: #ebf8ffcc;
+    text-shadow: none;
+    box-shadow: var(--glow-accent);
+}
+
+.glass-btn.primary:hover,
+.btn-save:hover {
+    background: linear-gradient(160deg, #fff, #d3e8ff 58%, #bff4ff);
+    box-shadow: var(--glow-accent), 0 0 24px #95cfff30;
+}
+
+.glass-btn.primary:active,
+.btn-save:active {
+    background: #acccfc;
+    box-shadow: inset 0 2px 5px #3269ba59;
+}
+
+::selection {
+    color: white;
+    background: #486abe;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :root {
+        --glass-tint: rgba(12, 24, 55, 0.56);
+        --floating-tint: var(--surface-1-solid);
+    }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    :root {
+        --glass-tint: #162344ed;
+        --floating-tint: var(--surface-1-solid);
     }
 }

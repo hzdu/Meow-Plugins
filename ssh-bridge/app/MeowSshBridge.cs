@@ -2,7 +2,7 @@
 //
 // 设计：
 //   * 启动后不显示窗口，只在通知区域（托盘）常驻一个图标；
-//   * 双击托盘图标打开日志窗口，实时显示桥接进程的输出、地址和访问令牌；
+//   * 左键点击托盘图标或从右键菜单选择“显示”打开日志窗口，查看桥接进程的输出、地址和访问令牌；
 //   * 关闭窗口只是隐藏，桥接继续运行；退出请用托盘菜单或窗口里的“退出”。
 //
 // 桥接本身是 Node 版 bridge-core.js 打包出的单文件 bridge.exe：
@@ -365,6 +365,40 @@ namespace MeowSshBridge
         }
     }
 
+    /// <summary>保留原生托盘菜单的交互，只绘制底色、悬停高光和分隔线。</summary>
+    internal sealed class TrayMenuRenderer : ToolStripRenderer
+    {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            var bounds = e.ToolStrip.ClientRectangle;
+            using (var fill = new System.Drawing.Drawing2D.LinearGradientBrush(bounds,
+                Color.FromArgb(37, 69, 91), Color.FromArgb(32, 29, 63), 70f))
+                e.Graphics.FillRectangle(fill, bounds);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected) return;
+            var bounds = new Rectangle(3, 1, e.ToolStrip.ClientSize.Width - 8, e.Item.Height - 2);
+            using (var light = new System.Drawing.Drawing2D.LinearGradientBrush(bounds,
+                Color.FromArgb(58, 178, 247, 255), Color.FromArgb(26, 216, 210, 255), 0f))
+                e.Graphics.FillRectangle(light, bounds);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var pen = new Pen(Color.FromArgb(44, Color.White)))
+                e.Graphics.DrawLine(pen, 9, y, e.ToolStrip.ClientSize.Width - 11, y);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (var pen = new Pen(Color.FromArgb(90, Color.White)))
+                e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+    }
+
     /// <summary>托盘 + 日志窗口。</summary>
     internal sealed class TrayContext : ApplicationContext
     {
@@ -410,7 +444,7 @@ namespace MeowSshBridge
             bridge.Failed += OnBridgeFailed;
 
             var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem("打开日志窗口", null, (s, e) => ShowWindow()));
+            menu.Items.Add(new ToolStripMenuItem("显示", null, (s, e) => ShowWindow()));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("复制地址", null, (s, e) => CopyAddress()));
             menu.Items.Add(new ToolStripMenuItem("复制令牌", null, (s, e) => CopyToken()));
@@ -420,6 +454,15 @@ namespace MeowSshBridge
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("退出", null, (s, e) => Quit()));
 
+            if (!SystemInformation.HighContrast)
+            {
+                menu.ShowImageMargin = false;
+                menu.ForeColor = Color.FromArgb(240, 248, 255);
+                menu.Renderer = new TrayMenuRenderer();
+                foreach (ToolStripItem item in menu.Items)
+                    if (item is ToolStripMenuItem) item.Padding = new Padding(12, 5, 12, 5);
+            }
+
             tray = new NotifyIcon
             {
                 Icon = appIcon,
@@ -427,8 +470,8 @@ namespace MeowSshBridge
                 Text = "Meow SSH Bridge",
                 ContextMenuStrip = menu
             };
-            tray.DoubleClick += (s, e) => ShowWindow();
-            tray.Click += (s, e) => ShowWindow();
+            tray.MouseClick += OnTrayMouseClick;
+            tray.MouseDoubleClick += OnTrayMouseClick;
 
             var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MeowSshBridge.ShowWindow");
             ThreadPool.RegisterWaitForSingleObject(showEvent, (state, timedOut) => ShowWindow(), null, Timeout.Infinite, false);
@@ -613,6 +656,12 @@ namespace MeowSshBridge
             catch (Exception) { /* ignore */ }
         }
 
+        private void OnTrayMouseClick(object sender, MouseEventArgs e)
+        {
+            // 右键由 NotifyIcon 弹出菜单，此时激活窗口会使菜单立即关闭。
+            if (e.Button == MouseButtons.Left) ShowWindow();
+        }
+
         private void ShowWindow()
         {
             UiThread(ShowWindowCore);
@@ -624,7 +673,7 @@ namespace MeowSshBridge
             UiThread(() =>
             {
                 ShowWindowCore();
-                if (form != null && !form.IsDisposed) form.WindowState = FormWindowState.Minimized;
+                if (form != null && !form.IsDisposed) form.WindowState = System.Windows.WindowState.Minimized;
             });
         }
 
@@ -641,10 +690,9 @@ namespace MeowSshBridge
                 }
             }
 
-            if (!form.Visible) form.Show();
-            if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+            if (!form.IsVisible) form.Show();
+            if (form.WindowState == System.Windows.WindowState.Minimized) form.WindowState = System.Windows.WindowState.Normal;
             form.Activate();
-            form.BringToFront();
         }
 
         public void ApplyPort(int newPort)

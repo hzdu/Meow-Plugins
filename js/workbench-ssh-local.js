@@ -859,8 +859,10 @@ function findLocalEntry(name) {
 
 function refreshLocalSelection() {
     if (!localState.els.list) return;
+    var names = new Set(localState.selectedNames);
     Array.prototype.forEach.call(localState.els.list.querySelectorAll('.local-file-row'), function (row) {
-        var selected = localState.selectedNames.indexOf(row.dataset.name) >= 0;
+        var selected = names.has(row.dataset.name);
+        if (row.classList.contains('selected') === selected) return;
         row.classList.toggle('selected', selected);
         row.setAttribute('aria-selected', selected ? 'true' : 'false');
     });
@@ -1121,6 +1123,10 @@ function localDragItemsFromEvent(event) {
 }
 
 function handleLocalDragStart(event) {
+    if (event.altKey) {
+        event.preventDefault();
+        return;
+    }
     var row = event.target.closest ? event.target.closest('.local-file-row') : null;
     if (!row || !event.dataTransfer) return;
     var entry = findLocalEntry(row.dataset.name);
@@ -1165,7 +1171,7 @@ function buildLocalFileRow(entry) {
     row.draggable = true;
     row.title = entry.path + (entry.link ? '（链接）' : '') +
         (entry.mtime ? '\n' + new Date(entry.mtime).toLocaleString() : '') +
-        (entry.type === 'dir' ? '\n双击进入' : '\n双击编辑');
+        (entry.type === 'dir' ? '\n双击进入' : '\n双击编辑') + ' · 按住 Alt 拖动框选';
 
     var icon = document.createElement('i');
     icon.className = fileIcon(entry) + ' file-icon' +
@@ -1488,6 +1494,10 @@ function bindLocalBrowser() {
     }
 
     if (els.list) {
+        bindFileMarquee(localState, function (names) {
+            localState.anchor = names[names.length - 1] || '';
+            setLocalSelection(names);
+        });
         els.list.addEventListener('dragstart', handleLocalDragStart);
         els.list.addEventListener('dragend', clearLocalDragState);
         els.list.addEventListener('scroll', hideLocalContextMenu);
@@ -1572,7 +1582,8 @@ function initLocalBrowser() {
     if (localState.els.contextMenu) document.body.appendChild(localState.els.contextMenu);
     if (localState.els.list) {
         localState.els.list.title = '双击文件夹进入、双击文件编辑；右键可新建目录 / 编辑 / 删除；' +
-            'Ctrl/⌘ 点击多选，Shift 点击范围选择；拖动文件或文件夹到「远程文件」即可上传';
+            'Ctrl/⌘ 点击多选，Shift 点击范围选择；拖动空白处框选，按住 Alt 可从项目上开始框选；' +
+            '拖动文件或文件夹到「远程文件」即可上传';
     }
     if (localState.els.head) {
         localState.els.head.title = '拖动标题栏可停靠到上 / 下 / 左 / 右边缘';
