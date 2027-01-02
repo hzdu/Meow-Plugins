@@ -19,27 +19,46 @@ function isSafeHtmlUrl(value) {
     return /^(https?:|mailto:|tel:|blob:)/.test(s);
 }
 
-// 账本条目标题：存款/借款/还款不需要备注，没写备注时直接用类型名当标题
+const FIN_TYPE_NAMES = {
+    income: '收入', expense: '支出', deposit: '存款', opening: '期初划入',
+    loan: '借款', repay: '还款', pay_later: '先用后付'
+};
+
+function getFinTypeLabel(type) {
+    const key = Object.hasOwn(FIN_TYPE_NAMES, type) ? type : 'expense';
+    return typeof meowI18n !== 'undefined' ? meowI18n.t(key) : FIN_TYPE_NAMES[key];
+}
+
+// 这些记录本身不计收支。先用后付的实际扣款只由关联的支出记录入账。
+function isNonCashFinType(type) {
+    return type === 'deposit' || type === 'opening' || type === 'pay_later';
+}
+
+// 只检查直接相连的另一端，关联方向不限。编辑、删除或解除关联后无需同步状态字段。
+function hasPayLaterPayment(item, links, getDayItems) {
+    const amount = Number(item.amount);
+    if (item.type !== 'pay_later' || !item.id || !Number.isFinite(amount) || amount <= 0) return false;
+    return links.some(({ from, to }) => {
+        const other = from.id === item.id ? to : to.id === item.id ? from : null;
+        if (!other?.id) return false;
+        const records = getDayItems(other.dateKey);
+        return Array.isArray(records) && records.some(record =>
+            record.id === other.id && record.type === 'expense' && Number(record.amount) === amount);
+    });
+}
+
+// 普通收支以外的记录未填写备注时，直接用类型名当标题。
 function getFinItemTitle(item, fallback) {
     if (!item) return fallback || '';
     if (item.note) return item.note;
-    if (item.type === 'opening') {
-        return (typeof meowI18n !== 'undefined' && meowI18n.t('opening')) || '期初划入';
-    }
-    if (item.type === 'deposit') {
-        return (typeof meowI18n !== 'undefined' && meowI18n.t('deposit')) || '存款';
-    }
-    if (item.type === 'loan') {
-        return (typeof meowI18n !== 'undefined' && meowI18n.t('loan')) || '借款';
-    }
-    if (item.type === 'repay') {
-        return (typeof meowI18n !== 'undefined' && meowI18n.t('repay')) || '还款';
+    if (isNonCashFinType(item.type) || item.type === 'loan' || item.type === 'repay') {
+        return getFinTypeLabel(item.type);
     }
     return fallback || '';
 }
 
-// 金额符号：支出/还款为负号，其余为正号
 function getFinAmountSign(type) {
+    if (type === 'pay_later') return '';
     return (type === 'expense' || type === 'repay') ? '-' : '+';
 }
 

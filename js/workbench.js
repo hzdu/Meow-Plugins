@@ -206,11 +206,10 @@ function createDayCell(dayNum, isInactive, isToday = false) {
             const val = parseFloat(f.amount) || 0;
             if (f.type === 'income') dailyIncome += val;
             else if (f.type === 'loan' && !f.fromDepositId) dailyIncome += val;
-            else if (f.type === 'deposit' || f.type === 'opening') { /* 存款/期初划入不计入支出 */ }
-            else dailyExpense += val;
+            else if (!isNonCashFinType(f.type)) dailyExpense += val;
         });
         
-        if (dailyIncome > 0 || dailyExpense > 0) {
+        if (dailyIncome > 0 || dailyExpense > 0 || fins.some(f => f.type === 'pay_later')) {
             const finSummary = document.createElement('div');
             finSummary.className = 'finance-summary';
             
@@ -221,7 +220,7 @@ function createDayCell(dayNum, isInactive, isToday = false) {
             if (dailyExpense > 0) {
                 html += `<div class="fin-item fin-expense"><i class="fa-solid fa-arrow-down"></i>支出 ${dailyExpense.toFixed(0)}</div>`;
             }
-            finSummary.innerHTML = html;
+            finSummary.innerHTML = html || '<div class="fin-item">先用后付</div>';
             
             // Click to show details
             finSummary.addEventListener('click', (e) => {

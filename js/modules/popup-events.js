@@ -404,11 +404,10 @@ function exportFinanceData(rangeType) {
                         if (Array.isArray(records)) {
                             records.forEach(r => {
                                 const amountVal = parseFloat(r.amount || 0);
-                                const typeStr = r.type === 'income' ? '收入' : r.type === 'deposit' ? '存款' : r.type === 'loan' ? '借款' : r.type === 'opening' ? '期初划入' : '支出';
+                                const typeStr = FIN_TYPE_NAMES[r.type] || '支出';
                                 
                                 if (r.type === 'income') totalIncome += amountVal;
-                                else if (r.type === 'deposit' || r.type === 'opening') { /* 存款/期初划入不计入收支 */ }
-                                else totalExpense += amountVal;
+                                else if (!isNonCashFinType(r.type)) totalExpense += amountVal;
 
                                 let safeNote = (r.note || '').replace(/"/g, '""'); 
                                 if (safeNote.includes(',') || safeNote.includes('\n')) {

@@ -107,6 +107,30 @@ if (finType) {
     finType.addEventListener('change', () => { refreshFinDepositOptions(''); refreshFinRepayLoanOptions(''); });
 }
 
+const getFinAmountClass = (type) => {
+    if (isNonCashFinType(type)) return 'dep';
+    if (type === 'income') return 'inc';
+    if (type === 'loan' || type === 'repay') return type;
+    return 'exp';
+};
+
+const getPayLaterStatus = (item) => {
+    // 当天编辑后先渲染再写入存储，跨日则复用日历已读取的账本。
+    const paid = hasPayLaterPayment(item, finLinks, dateKey =>
+        dateKey === selectedDateKey ? currentFinList : calendarAllData[`fin_${dateKey}`]);
+    return meowI18n.t(paid ? 'fin_pay_later_paid' : 'fin_pay_later_pending');
+};
+
+const getFinMetaLabel = (item, compact = false) => {
+    // 列表中无备注时标题已显示类型，保留扣款状态或账户标签。
+    if (compact && !item.note) {
+        if (item.type === 'deposit') return '';
+        if (item.type === 'pay_later') return getPayLaterStatus(item);
+    }
+    const type = getFinTypeLabel(item.type);
+    return item.type === 'pay_later' ? `${type} · ${getPayLaterStatus(item)}` : type;
+};
+
 const renderFinanceView = () => {
     finList.innerHTML = "";
     let totalIncome = 0, totalExpense = 0;
@@ -119,9 +143,7 @@ const renderFinanceView = () => {
             else if (item.type === 'loan') {
                 // 借款从固定资产划入时不计入收支，外部借款计入收入
                 if (!item.fromDepositId) totalIncome += val;
-            } else if (item.type === 'deposit' || item.type === 'opening') { /* 存款/期初划入不计入收支 */ }
-            else if (item.type === 'repay') totalExpense += val;
-            else totalExpense += val;
+            } else if (!isNonCashFinType(item.type)) totalExpense += val;
             const li = document.createElement("li"); li.className = "fin-item";
             li.draggable = true; // 允许拖拽
             if (index === editingFinIndex) li.style.backgroundColor = "#f0f9ff";
@@ -135,10 +157,8 @@ const renderFinanceView = () => {
                 li.style.opacity = "1";
             });
 
-            const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
-            // 存款没写备注时标题就是「存款」，meta 行不再重复类型，只留账户标签
-            const metaLabel = (item.type === 'deposit' && !item.note) ? '' : typeLabel;
-            const valClass = item.type === 'opening' ? 'dep' : item.type === 'income' ? 'inc' : item.type === 'deposit' ? 'dep' : item.type === 'loan' ? 'loan' : item.type === 'repay' ? 'repay' : 'exp';
+            const metaLabel = getFinMetaLabel(item, true);
+            const valClass = getFinAmountClass(item.type);
             const valSign = getFinAmountSign(item.type);
             const tagsHtml = item.tags ? item.tags.map(t => `<span class="fin-item-tag" style="background-color:${t.color}">${t.text}</span>`).join('') : '';
             const tagsRow = tagsHtml ? `<div class="fin-tags-row">${tagsHtml}</div>` : '';
@@ -336,6 +356,16 @@ const isLinked = (idA, idB) => {
     );
 };
 
+const refreshFinLinkViews = () => {
+    renderFinanceView();
+    renderFinLinkCurrent();
+    renderFinLinkList();
+    if (finLinkGraphMode) {
+        renderFinLinkGraph();
+        if (finLinkGraphPanelSourceNode) renderGraphPanelList();
+    }
+};
+
 const createFinLink = (currentId, currentDateKey, targetId, targetDateKey) => {
     if (!currentId || !targetId || currentId === targetId) return;
     if (isLinked(currentId, targetId)) { showToast('已存在关联'); return; }
@@ -345,19 +375,14 @@ const createFinLink = (currentId, currentDateKey, targetId, targetDateKey) => {
         to: { dateKey: targetDateKey, id: targetId }
     });
     saveFinLinks();
-    renderFinLinkCurrent();
-    renderFinLinkList();
-    drawFinLinkCanvas();
-    if (finLinkGraphMode) renderFinLinkGraph();
+    refreshFinLinkViews();
     showToast('关联成功');
 };
 
 const removeFinLink = (linkId) => {
     finLinks = finLinks.filter(l => l.id !== linkId);
     saveFinLinks();
-    renderFinLinkCurrent();
-    renderFinLinkList();
-    if (finLinkGraphMode) renderFinLinkGraph();
+    refreshFinLinkViews();
 };
 
 // 删除某账本项时清理其所有关联
@@ -462,11 +487,11 @@ const renderFinLinkCurrent = async () => {
     if (!finLinkCurrentItem) return;
     const { item, dateKey } = finLinkCurrentItem;
     const val = parseFloat(item.amount);
-    const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+    const typeLabel = getFinMetaLabel(item);
     finLinkCurrentNode.innerHTML = `
         <div class="fin-link-node-row">
             <span class="fin-link-node-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span>
-            <span class="fin-link-node-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
+            <span class="fin-link-node-amount ${getFinAmountClass(item.type)}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
         </div>
         <div class="fin-link-node-meta">${typeLabel} · ${dateKey}</div>
     `;
@@ -496,7 +521,7 @@ const renderFinLinkCurrent = async () => {
             div.innerHTML = `
                 <div class="fin-link-linked-info">
                     <span class="fin-link-linked-note">${escapeHtml(getFinItemTitle(otherItem, 'No note'))}</span>
-                    <span class="fin-link-linked-meta">${other.dateKey} · ${oSign}${oVal.toFixed(2)}</span>
+                    <span class="fin-link-linked-meta">${other.dateKey} · ${getFinMetaLabel(otherItem)} · ${oSign}${oVal.toFixed(2)}</span>
                 </div>
                 <span class="material-icons fin-link-linked-del">close</span>
             `;
@@ -518,14 +543,20 @@ const renderFinLinkCurrent = async () => {
     });
 };
 
+// 旧账本可能尚无 ID，补齐后立即用于跨日扣款匹配。
+const loadFinLinkItems = async (dateKey) => {
+    const key = `fin_${dateKey}`;
+    const data = await getStorageData(key);
+    const list = Array.isArray(data) ? data : [];
+    if (ensureFinIds(list)) chrome.storage.sync.set({ [key]: list });
+    calendarAllData[key] = list;
+    return list;
+};
+
 // 渲染右侧日期账本列表
 const renderFinLinkList = async () => {
     if (!finLinkList || !finLinkSourceDate) return;
-    const data = await getStorageData(`fin_${finLinkSourceDate}`);
-    finLinkSourceList = Array.isArray(data) ? data : [];
-    if (ensureFinIds(finLinkSourceList)) {
-        chrome.storage.sync.set({ [`fin_${finLinkSourceDate}`]: finLinkSourceList });
-    }
+    finLinkSourceList = await loadFinLinkItems(finLinkSourceDate);
 
     finLinkList.innerHTML = '';
     if (finLinkSourceList.length === 0) {
@@ -537,7 +568,7 @@ const renderFinLinkList = async () => {
     const currentId = finLinkCurrentItem ? finLinkCurrentItem.item.id : '';
     finLinkSourceList.forEach((item, index) => {
         const val = parseFloat(item.amount);
-        const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+        const typeLabel = getFinMetaLabel(item);
         const linked = isLinked(currentId, item.id);
         const isSelf = finLinkCurrentItem && finLinkSourceDate === finLinkCurrentItem.dateKey && index === finLinkCurrentItem.index;
 
@@ -548,7 +579,7 @@ const renderFinLinkList = async () => {
         node.innerHTML = `
             <div class="fin-link-node-row">
                 <span class="fin-link-node-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span>
-                <span class="fin-link-node-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
+                <span class="fin-link-node-amount ${getFinAmountClass(item.type)}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
             </div>
             <div class="fin-link-node-meta">${typeLabel}${linked ? ' · 已关联' : ''}</div>
         `;
@@ -878,10 +909,11 @@ const renderFinLinkGraph = async () => {
         const el = document.createElement('div');
         el.className = 'fin-link-graph-node' + (isCurrent ? ' current' : '') + (depth > 0 ? ` depth-${Math.min(depth, 3)}` : '');
         el.setAttribute('data-id', node.id);
+        el.title = getFinTypeLabel(item.type);
         el.innerHTML = `
             <div class="fin-link-graph-node-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</div>
-            <div class="fin-link-graph-node-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':item.type==='repay'?'repay':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</div>
-            <div class="fin-link-graph-node-date">${dateKey}</div>
+            <div class="fin-link-graph-node-amount ${getFinAmountClass(item.type)}">${getFinAmountSign(item.type)}${val.toFixed(2)}</div>
+            <div class="fin-link-graph-node-date">${dateKey}${item.type === 'pay_later' ? ' · ' + getPayLaterStatus(item) : ''}</div>
             ${depth > 0 ? `<div class="fin-link-graph-node-depth">${depth}</div>` : ''}
             <div class="fin-link-graph-anchor anchor-top" data-anchor="top">+</div>
             <div class="fin-link-graph-anchor anchor-bottom" data-anchor="bottom">+</div>
@@ -1326,16 +1358,6 @@ const openGraphLinkPanel = async (fromId, fromDateKey, item) => {
     if (!finLinkGraphPanel) return;
     finLinkGraphPanelSourceNode = { fromId, fromDateKey, item };
 
-    // 显示源节点信息
-    const val = parseFloat(item.amount);
-    const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
-    if (finLinkGraphPanelSource) {
-        finLinkGraphPanelSource.innerHTML = `
-            <div class="fin-link-graph-panel-source-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</div>
-            <div class="fin-link-graph-panel-source-meta">${typeLabel} · ${fromDateKey} · ${getFinAmountSign(item.type)}${val.toFixed(2)}</div>
-        `;
-    }
-
     // 初始化日期选择器（只初始化一次）
     if (!finLinkGraphPanelDatePicker && finLinkGraphPanelDateInput && typeof flatpickr !== 'undefined') {
         const localeStr = (window.meowI18n && window.meowI18n.lang === 'zh-TW') ? 'zh_tw' : (window.meowI18n && window.meowI18n.lang === 'en' ? 'en' : 'zh');
@@ -1377,14 +1399,15 @@ const closeGraphLinkPanel = () => {
 // 渲染面板中的账本列表
 const renderGraphPanelList = async () => {
     if (!finLinkGraphPanelList || !finLinkGraphPanelSourceNode || !finLinkGraphPanelDate) return;
-    const { fromId, fromDateKey } = finLinkGraphPanelSourceNode;
-
-    const data = await getStorageData(`fin_${finLinkGraphPanelDate}`);
-    const list = Array.isArray(data) ? data : [];
-    if (ensureFinIds(list)) {
-        chrome.storage.sync.set({ [`fin_${finLinkGraphPanelDate}`]: list });
+    const { fromId, fromDateKey, item: source } = finLinkGraphPanelSourceNode;
+    if (finLinkGraphPanelSource) {
+        finLinkGraphPanelSource.innerHTML = `
+            <div class="fin-link-graph-panel-source-note">${escapeHtml(getFinItemTitle(source, 'No note'))}</div>
+            <div class="fin-link-graph-panel-source-meta">${getFinMetaLabel(source)} · ${fromDateKey} · ${getFinAmountSign(source.type)}${parseFloat(source.amount).toFixed(2)}</div>
+        `;
     }
 
+    const list = await loadFinLinkItems(finLinkGraphPanelDate);
     finLinkGraphPanelList.innerHTML = '';
     if (list.length === 0) {
         finLinkGraphPanelList.innerHTML = '<div class="fin-link-graph-panel-empty">该日暂无账本记录</div>';
@@ -1393,7 +1416,7 @@ const renderGraphPanelList = async () => {
 
     list.forEach((item) => {
         const val = parseFloat(item.amount);
-        const typeLabel = item.type === 'opening' ? meowI18n.t('opening') : item.type === 'income' ? meowI18n.t('income') : item.type === 'deposit' ? meowI18n.t('deposit') : item.type === 'loan' ? meowI18n.t('loan') : item.type === 'repay' ? meowI18n.t('repay') : meowI18n.t('expense');
+        const typeLabel = getFinMetaLabel(item);
         const linked = isLinked(fromId, item.id);
         const isSelf = (item.id === fromId && finLinkGraphPanelDate === fromDateKey);
 
@@ -1402,14 +1425,13 @@ const renderGraphPanelList = async () => {
         el.innerHTML = `
             <div class="fin-link-graph-panel-item-row">
                 <span class="fin-link-graph-panel-item-note">${escapeHtml(getFinItemTitle(item, 'No note'))}</span>
-                <span class="fin-link-graph-panel-item-amount ${item.type==='opening'?'dep':item.type==='income'?'inc':item.type==='deposit'?'dep':item.type==='loan'?'loan':'exp'}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
+                <span class="fin-link-graph-panel-item-amount ${getFinAmountClass(item.type)}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
             </div>
             <div class="fin-link-graph-panel-item-meta">${typeLabel}${linked ? ' · 已关联' : ''}${isSelf ? ' · 当前节点' : ''}</div>
         `;
         if (!isSelf && !linked) {
             el.addEventListener('click', () => {
                 createFinLink(fromId, fromDateKey, item.id, finLinkGraphPanelDate);
-                renderGraphPanelList();
             });
         }
         finLinkGraphPanelList.appendChild(el);

@@ -36,14 +36,18 @@ function showFinanceDetails(dateKey) {
         html += `<div class="fin-empty-state">暂无收支记录</div>`;
     } else {
         fins.forEach((f, index) => {
-            const amountClass = (f.type === 'income') ? 'income' : (f.type === 'deposit' || f.type === 'opening') ? 'deposit' : 'expense';
-            const sign = (f.type === 'income' || f.type === 'loan' || f.type === 'opening') ? '+' : '-';
-            const typeLabel = f.type === 'income' ? '收入' : f.type === 'opening' ? '期初划入' : f.type === 'deposit' ? '存款' : f.type === 'loan' ? '借款' : '支出';
+            const amountClass = f.type === 'income' ? 'income' : isNonCashFinType(f.type) ? 'deposit' : 'expense';
+            const sign = f.type === 'deposit' ? '-' : getFinAmountSign(f.type);
+            let typeLabel = FIN_TYPE_NAMES[f.type] || '支出';
+            if (f.type === 'pay_later') {
+                const paid = hasPayLaterPayment(f, allData.meow_fin_links || [], day => allData[`fin_${day}`]);
+                typeLabel += paid ? ' · 已扣款' : ' · 待扣款';
+            }
             html += `
                 <div class="fin-detail-item">
                     <div class="fin-detail-left">
                         <span class="fin-detail-amount ${amountClass}">${sign}${parseFloat(f.amount).toFixed(2)}</span>
-                        <span class="fin-detail-note">${f.note || '无备注'}</span>
+                        <span class="fin-detail-note">${escapeHtml(f.note || '无备注')}</span>
                         <span class="fin-detail-note" style="font-size:10px;opacity:0.7">类型: ${typeLabel}</span>
                     </div>
                     <div class="fin-detail-actions">
@@ -115,10 +119,7 @@ function editFinanceItem(dateKey, index) {
     
     const radios = document.getElementsByName('fin-type');
     for (let r of radios) {
-        if (r.value === item.type) {
-            r.checked = true;
-            break;
-        }
+        r.checked = r.value === item.type;
     }
 
     if (finEditModal) {
@@ -143,11 +144,6 @@ if (btnSaveFin) {
     btnSaveFin.addEventListener('click', () => {
         const amountVal = parseFloat(finEditAmount.value);
         const noteVal = finEditNote.value.trim();
-        let typeVal = 'expense';
-        const radios = document.getElementsByName('fin-type');
-        for (let r of radios) {
-            if (r.checked) typeVal = r.value;
-        }
 
         if (isNaN(amountVal)) {
             alert('请输入有效金额');
@@ -156,7 +152,11 @@ if (btnSaveFin) {
 
         const finKey = `fin_${currentFinDateKey}`;
         if (allData[finKey] && allData[finKey][currentFinIndex]) {
+            const previous = allData[finKey][currentFinIndex];
+            const typeVal = document.querySelector('input[name="fin-type"]:checked')?.value || previous.type;
+            // 关联图谱按 ID 查找记录，编辑金额或备注后仍需保留关联。
             allData[finKey][currentFinIndex] = {
+                ...(previous.type === typeVal ? previous : { id: previous.id, tags: previous.tags }),
                 type: typeVal,
                 amount: amountVal,
                 note: noteVal

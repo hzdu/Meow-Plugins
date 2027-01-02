@@ -112,7 +112,7 @@ const _getBalanceMode = (allData, y, m) => {
 const getMonthlyFlowType = (item) => {
     if (item.type === 'income') return item.toDepositId ? null : 'income';
     if (item.type === 'loan') return item.fromDepositId ? null : 'income';
-    if (item.type === 'deposit' || item.type === 'opening') return null;
+    if (isNonCashFinType(item.type)) return null;
     return 'expense';
 };
 
@@ -566,8 +566,7 @@ const buildTooltipContent = (tipType, dateKey) => {
         finList.forEach(item => {
             const val = parseFloat(item.amount) || 0;
             if (item.type === 'income') totalInc += val;
-            else if (item.type === 'deposit' || item.type === 'opening') { /* 存款/期初划入不计入收支 */ }
-            else totalExp += val;
+            else if (!isNonCashFinType(item.type)) totalExp += val;
         });
         let dayBalance = totalInc - totalExp;
 
@@ -577,11 +576,10 @@ const buildTooltipContent = (tipType, dateKey) => {
             html += '<div class="ct-list">';
             finList.forEach(item => {
                 const val = parseFloat(item.amount) || 0;
-                const isInc = item.type === 'income';
-                const isDep = item.type === 'deposit' || item.type === 'opening';
-                const valClass = isInc ? 'inc' : isDep ? 'dep' : 'exp';
+                const valClass = item.type === 'income' ? 'inc' : isNonCashFinType(item.type) ? 'dep' : 'exp';
                 html += `<div class="ct-item">`;
-                html += `<span class="ct-text">${escapeHtml(getFinItemTitle(item, '无备注'))}</span>`;
+                const status = item.type === 'pay_later' ? ' · ' + getPayLaterStatus(item) : '';
+                html += `<span class="ct-text">${escapeHtml(getFinItemTitle(item, '无备注'))}${status}</span>`;
                 html += `<span class="ct-amount ${valClass}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>`;
                 html += '</div>';
             });

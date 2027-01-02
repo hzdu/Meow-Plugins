@@ -121,13 +121,13 @@ const openDateDetail = async (dateKey) => {
         finItems.forEach(item => {
             const val = parseFloat(item.amount) || 0;
             const isInc = item.type === 'income';
-            const isDep = item.type === 'deposit' || item.type === 'opening';
-            const valClass = isInc ? 'income' : isDep ? 'deposit' : 'expense';
+            const valClass = isInc ? 'income' : isNonCashFinType(item.type) ? 'deposit' : 'expense';
+            const status = item.type === 'pay_later' ? ' · ' + getPayLaterStatus(item) : '';
             const div = document.createElement('div');
             div.className = 'date-detail-item';
             const tagsHtml = item.tags ? item.tags.map(t => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${t.color};margin-right:4px;"></span>`).join('') : '';
             div.innerHTML = `
-                <span class="item-name">${tagsHtml}${escapeHtml(getFinItemTitle(item, ''))}</span>
+                <span class="item-name">${tagsHtml}${escapeHtml(getFinItemTitle(item, ''))}${status}</span>
                 <span class="item-amount ${valClass}">${getFinAmountSign(item.type)}${val.toFixed(2)}</span>
             `;
             dateDetailFinanceList.appendChild(div);
@@ -828,10 +828,8 @@ const showDetailPanel = async (dayIndex) => {
     } else {
         finList.forEach(item => {
             const val = parseFloat(item.amount).toFixed(2);
-            const isInc = item.type === 'income';
-            const isDep = item.type === 'deposit' || item.type === 'opening';
-            const valClass = isInc ? 'inc' : isDep ? 'dep' : 'exp';
-            const typeLabel = isInc ? '收入' : item.type === 'opening' ? '期初划入' : isDep ? '存款' : '支出';
+            const valClass = item.type === 'income' ? 'inc' : isNonCashFinType(item.type) ? 'dep' : 'exp';
+            const typeLabel = getFinMetaLabel(item);
             
             const div = document.createElement('div');
             div.className = 'detail-item';

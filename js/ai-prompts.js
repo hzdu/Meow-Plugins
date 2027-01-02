@@ -1,6 +1,11 @@
 // AI 提示词配置文件
 // 集中管理所有 AI 相关提示词，便于修改和维护
 
+function getLinkedAmountPrefix(type) {
+    if (type === 'pay_later') return '先用后付（不计收支）';
+    return type === 'income' ? '+' : '-';
+}
+
 const AI_PROMPTS = {
 
     /**
@@ -40,8 +45,8 @@ const AI_PROMPTS = {
         let linksText = '';
         if (Array.isArray(links) && links.length > 0) {
             linksText = '\n\n【账本关联】\n以下账目之间存在关联关系，请将关联的账目一起分析，说明它们之间的关联关系：\n' + links.map((l, i) => {
-                const fromSign = l.fromType === 'income' ? '+' : '-';
-                const toSign = l.toType === 'income' ? '+' : '-';
+                const fromSign = getLinkedAmountPrefix(l.fromType);
+                const toSign = getLinkedAmountPrefix(l.toType);
                 return `${i + 1}. ${l.fromDate} ${l.fromNote} ${fromSign}¥${l.fromAmount.toFixed(2)} ↔ ${l.toDate} ${l.toNote} ${toSign}¥${l.toAmount.toFixed(2)}`;
             }).join('\n');
         }
@@ -88,12 +93,12 @@ function dateDetailPrompt(dateKey, todos, financeItems, lang, preExpenses, asset
     if (financeItems.length > 0) {
         financeText = financeItems.map((item, i) => {
             const val = parseFloat(item.amount) || 0;
-            const type = item.type === 'income' ? '收入' : item.type === 'opening' ? '期初划入' : '支出';
+            const type = item.type === 'pay_later' ? '先用后付（不计收支）' : FIN_TYPE_NAMES[item.type] || '支出';
             // 附加账本关联信息
             let linkAnnotation = '';
             if (finLinksMap && item.id && finLinksMap[item.id]) {
                 linkAnnotation = finLinksMap[item.id].map(l => {
-                    const lSign = l.type === 'income' ? '+' : '-';
+                    const lSign = getLinkedAmountPrefix(l.type);
                     return `[关联→ ${l.date} ${l.note} ${lSign}¥${l.amount.toFixed(2)}]`;
                 }).join(' ');
             }
